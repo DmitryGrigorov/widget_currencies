@@ -53,11 +53,16 @@ Built with **Tauri 2 + React 18 + TypeScript + MUI v6** and Material You Dynamic
 
 ## Download
 
-Build it yourself (see below). The results are copied to the `release\` folder:
+Grab the latest build from [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
 
-- `QuotesWidget-portable.exe` — portable executable (needs WebView2, which ships with Windows 10/11);
-- `Quotes Widget_<version>_x64-setup.exe` — per-user NSIS installer;
-- `Quotes Widget_<version>_x64_en-US.msi` — MSI package.
+- `QuotesWidget-<version>-setup.exe` — **recommended**, per-user installer (no admin rights);
+- `QuotesWidget-<version>-x64.msi` — MSI package;
+- `QuotesWidget-<version>-portable.exe` — portable build, just run it.
+
+Windows 10/11 x64 with WebView2 is required. The binaries are not code-signed, so SmartScreen may warn:
+click **More info → Run anyway**.
+
+When you build it yourself (see below), the same files appear in the `release\` folder.
 
 ## Building
 

@@ -80,6 +80,17 @@ widget_currencies/
       └─ fonts.rs             # список шрифтов Windows из реестра
 ```
 
+## Скачать
+
+Готовые сборки — на странице [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
+
+- `QuotesWidget-<версия>-setup.exe` — **рекомендуется**, установка для текущего пользователя без прав администратора;
+- `QuotesWidget-<версия>-x64.msi` — MSI-пакет;
+- `QuotesWidget-<версия>-portable.exe` — портативная версия, просто запустить.
+
+Нужна Windows 10/11 x64 с WebView2. Файлы не подписаны, поэтому SmartScreen может предупредить:
+«Подробнее → Выполнить в любом случае».
+
 ## Сборка
 
 Нужны: Node.js 20+, Rust (stable, MSVC), Visual Studio Build Tools с компонентом
