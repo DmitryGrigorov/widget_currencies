@@ -7,24 +7,26 @@ Built with **Tauri 2 + React 18 + TypeScript + MUI v6** and Material You Dynamic
 [Русская версия](README.ru.md)
 
 <p align="center">
-  <img src="docs/screenshots/widget-en.png" alt="Widget: dark theme" width="400">
-  <img src="docs/screenshots/widget-light.png" alt="Widget: light theme" width="400">
+  <img src="docs/screenshots/widget-list-en.png" alt="Widget: dark theme" width="400">
+  <img src="docs/screenshots/widget-light-en.png" alt="Widget: light theme" width="400">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-ticker.png" alt="Ticker" width="820">
+  <img src="docs/screenshots/widget-ticker-en.png" alt="Widget: ticker" width="820">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-table.png" alt="Table" width="400">
-  <img src="docs/screenshots/widget-grid.png" alt="Grid" width="400">
+  <img src="docs/screenshots/widget-table-en.png" alt="Widget: table" width="400">
+  <img src="docs/screenshots/widget-grid-en.png" alt="Widget: grid" width="400">
 </p>
 
 ### Settings window
 
-![Settings: fonts and layout, English UI](docs/screenshots/settings-en.png)
+![Settings: currencies and tickers](docs/screenshots/settings-instruments-en.png)
 
-![Settings: light theme and Dynamic Color](docs/screenshots/settings-theme-light.png)
+![Settings: fonts and layout](docs/screenshots/settings-layout-en.png)
+
+![Settings: light theme and Dynamic Color](docs/screenshots/settings-theme-light-en.png)
 
 ## Features
 
