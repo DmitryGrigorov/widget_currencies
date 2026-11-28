@@ -7,16 +7,17 @@ Built with **Tauri 2 + React 18 + TypeScript + MUI v6** and Material You Dynamic
 [Русская версия](README.ru.md)
 
 <p align="center">
-  <img src="docs/screenshots/widget-en.png" alt="Widget: list layout" width="380">
-  <img src="docs/screenshots/widget-table.png" alt="Widget: table layout" width="410">
+  <img src="docs/screenshots/widget-en.png" alt="Widget: dark theme" width="400">
+  <img src="docs/screenshots/widget-light.png" alt="Widget: light theme" width="400">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-ticker.png" alt="Widget: scrolling ticker" width="800">
+  <img src="docs/screenshots/widget-ticker.png" alt="Ticker" width="820">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-grid.png" alt="Widget: grid layout" width="560">
+  <img src="docs/screenshots/widget-table.png" alt="Table" width="400">
+  <img src="docs/screenshots/widget-grid.png" alt="Grid" width="400">
 </p>
 
 ### Settings window

@@ -7,16 +7,17 @@
 [English version](README.md)
 
 <p align="center">
-  <img src="docs/screenshots/widget-list.png" alt="Виджет: раскладка «Список»" width="380">
-  <img src="docs/screenshots/widget-table.png" alt="Виджет: раскладка «Таблица»" width="410">
+  <img src="docs/screenshots/widget-list.png" alt="Виджет: тёмная тема" width="400">
+  <img src="docs/screenshots/widget-light.png" alt="Виджет: светлая тема" width="400">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-ticker.png" alt="Виджет: бегущая лента" width="800">
+  <img src="docs/screenshots/widget-ticker.png" alt="Бегущая лента" width="820">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/widget-grid.png" alt="Виджет: раскладка «Сетка»" width="560">
+  <img src="docs/screenshots/widget-table.png" alt="Таблица" width="400">
+  <img src="docs/screenshots/widget-grid.png" alt="Сетка" width="400">
 </p>
 
 ### Окно настроек
