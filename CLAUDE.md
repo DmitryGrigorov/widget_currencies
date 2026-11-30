@@ -1,95 +1,83 @@
 # CLAUDE.md — Quotes Widget
 
 Десктопный виджет котировок для Windows 10/11: курсы ЦБ РФ, акции Мосбиржи (₽), рынок США ($), крипта.
-Стек: **Tauri 2 (Rust) + React 18 + TypeScript + MUI v6**, Material You через `@material/material-color-utilities`.
+Стек: **чистый Rust** — eframe/egui 0.37 (glow), `tray-icon`, `ureq` 3 (native-tls), `material-colors`, `rfd`,
+`window-vibrancy`, `winreg`, `windows-sys`. Ни WebView, ни Node.js нет: один exe ~6 МБ.
 Пользовательская документация — `README.md` (английский, основной для GitHub) и `README.ru.md`; скриншоты лежат в `docs/screenshots/`.
-Репозиторий: https://github.com/DmitryGrigorov/widget_currencies (ветка `main`). Здесь — то, что нужно знать, чтобы работать с кодом.
+Репозиторий: https://github.com/DmitryGrigorov/widget_currencies. Версия 1.x (Tauri + React) — в ветке `main` до слияния
+нативной версии и в релизе v1.0.0.
 
 Общение с пользователем, комментарии в коде и подписи по умолчанию — на русском.
 
 ## Команды
 
 ```powershell
-npm install                 # зависимости
-npm run app:dev             # приложение целиком (Vite :1420 + cargo run), окна и трей
-npm run dev                 # только UI в обычном браузере: http://localhost:1420/ (виджет), /#settings (настройки)
-npx tsc --noEmit            # проверка типов (линтера и тестов в проекте нет)
-cd src-tauri; cargo check   # проверка Rust
-npm run app:build           # релиз: exe + NSIS + MSI, затем копирование в ./release
-npm run release:collect     # заново скопировать уже собранное в ./release
-npm run icons               # иконки из app-icon.svg
+cargo run                                   # виджет (debug, с консолью)
+cargo run -- --settings 2                   # сразу открыть настройки на вкладке 0..3
+cargo build                                 # проверка; предупреждений быть не должно
+cargo test                                  # юнит-тесты (форматирование чисел)
+cargo test -- --ignored --nocapture         # сетевые тесты поиска во всех 4 источниках
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1   # release\QuotesWidget.exe + .zip
 ```
 
-**Релиз при запущенном dev-приложении.** Dev-сборка держит `src-tauri/target/.../quotes-widget.exe` открытым, поэтому релиз собирай в отдельную папку:
+Перед `cargo build` останови запущенный `quotes-widget.exe`: Windows не даёт перезаписать работающий exe.
+Release-сборка (`lto`, `codegen-units = 1`) идёт ~2 минуты.
 
-```powershell
-$env:CARGO_TARGET_DIR='target-release'; npm run app:build
-```
+## Архитектура (`src/`)
 
-Относительный `CARGO_TARGET_DIR` cargo считает **от `src-tauri`**, ведь tauri запускает его оттуда. `scripts/collect-release.mjs` считает так же. Готовые файлы попадают в `release/` в корне: `QuotesWidget-portable.exe`, `Quotes Widget_<ver>_x64-setup.exe`, `Quotes Widget_<ver>_x64_en-US.msi`. Проверяй время изменения файлов, чтобы не отдать пользователю старую сборку.
+- `main.rs` — единственный экземпляр (`platform::claim_single_instance`: мьютекс + именованное событие; повторный
+  запуск будит первый, тот открывает настройки), корневое окно: прозрачное, без рамки, без кнопки на панели задач.
+- `app.rs` — `App` (eframe::App):
+  - **фоновый поток котировок** (`spawn_worker`): таймер `update.intervalSec`, команды `Cmd::Refresh` и
+    `Cmd::Config` по каналу; результаты в `Arc<Mutex<Shared>>`, после каждого опроса `quotes.json` и `request_repaint`;
+  - конфиг меняется прямо в `app.cfg`; `sync_config` замечает изменения, шлёт их в поток и сохраняет с задержкой 400 мс;
+  - `apply_window` применяет click-through (`MousePassthrough`), уровень окна, стекло и язык трея только при изменении;
+  - окно виджета: `view::build` → фигуры → `InnerSize` под размер сцены (+12 px под тень); перетаскивание
+    `StartDrag` **по нажатию** (не по `drag_started`), панель кнопок при наведении, вкладки групп;
+  - «Призрак»: окно в click-through не получает мышь, поэтому позиция курсора проверяется WinAPI (`platform::cursor_over`).
+- `view.rs` — **сцена виджета**: из конфига и котировок строит `Vec<Shape>` от (0,0) и размер. Её рисует и окно
+  виджета, и Live Preview (уменьшенная через `TSTransform`). Раскладки list/table/ticker/grid, плашки, спарклайны
+  (меш с градиентом), подвал со статусом бирж. Тень текста — тот же galley со сдвигом.
+- `settings.rs` — окно настроек как **immediate viewport** (`ctx.show_viewport_immediate`) внутри `App::ui`; 4 вкладки,
+  свои M3-контролы (`section`, `row`, `seg`, `switch`, `slider_row`), поиск инструментов в отдельном потоке с задержкой 350 мс.
+- `theme.rs` — `M3` из seed через `DynamicScheme::by_variant(.., Variant::TonalSpot, ..)`, цвета роста/падения, стиль egui.
+- `config.rs` — тот же `config.json`, что у версии на Tauri (camelCase, `#[serde(default)]` везде), `%APPDATA%\com.quoteswidget.desktop`.
+  Новое поле: добавь в структуру с дефолтом — старые файлы читаются. Позиция окна — `window.x/y`.
+- `i18n.rs` — `t("Русская строка")`, `tv("… {x}", &[("x", v)])`; словарь `EN` (перенесён из React-версии) + `EXTRA`
+  для новых строк. Язык глобальный (`set_lang`). `section/row/slider_row` переводят подписи сами — передавай русский ключ.
+- `fonts.rs` — шрифты из реестра; для виджета регистрируются семейства `w300…w800` (egui не умеет толщину),
+  `icons` (Segoe Fluent Icons / MDL2 — значки панели и вкладок), `ui-bold`.
+- `quotes/` — `net.rs` (ureq, повторы, «предохранитель», MOEX HTTPS→HTTP), `cache.rs` (TTL-memo; `persist` → `memo.json`),
+  провайдеры `cbr/moex/yahoo/coingecko`, `mod.rs` (оркестратор `fetch_quotes`, `search`, `map_limit`).
+- `platform.rs` — трей (`TrayAction` через канал), автозапуск (HKCU Run, `QuotesWidget`), стекло, hwnd.
 
-## Архитектура
+## Грабли egui 0.37 / Windows, на которые уже наступали
 
-Два окна, один фронтенд (`index.html`). Какое окно рисовать, решается по метке окна (`currentView()` в `src/platform.ts`):
-
-- **widget** — прозрачное окно без рамки, `skipTaskbar`. Размер подгоняется под содержимое (`useAutoSize`: ResizeObserver и `setSize`). Есть click-through при блокировке и режим «Призрак», который опрашивает Rust-команду `cursor_over_widget`.
-- **settings** — создаётся по требованию (`window::show_settings`). В нём 4 вкладки и Live Preview: `WidgetView` с CSS zoom через `FitToWidth`.
-
-### Конфиг: один источник правды — Rust
-
-- Файл: `%APPDATA%\com.quoteswidget.desktop\config.json`. Rust держит его в `AppState.config`.
-- `config::commit(app, cfg, source)` делает три вещи:
-  - атомарно пишет файл;
-  - вызывает `window::apply`: click-through, уровень окна, галочки трея, **язык трея и заголовок окна настроек**;
-  - рассылает событие `config-changed` с телом `{source, config}`.
-- Фронт (`src/config/useConfig.ts`) сохраняет изменения с задержкой 200 мс через `save_config`, источником служит метка окна. События **от своего же окна игнорируются**. Без этого слайдеры «откатываются» и превью дёргается.
-- Действия из трея идут через `config::update` с источником `"tray"`.
-- `mergeConfig` подставляет недостающие поля из `defaultConfig`. Новое поле конфига добавляй в три места: `types.ts`, `defaults.ts`, и в Rust, если оно нужно там (читай через `config::get_str/get_bool` с JSON-pointer).
-
-### Котировки (`src/services`)
-
-- `quotes.ts` вызывает источники параллельно через `Promise.allSettled`. Сбой одного не ломает остальные; при ошибке показывается последняя котировка с `stale: true`.
-- `net.ts`: повторы с экспоненциальным backoff и «предохранитель» на каждый хост. `cache.ts`: TTL-memo в памяти и localStorage, дедупликация одновременных запросов.
-- Провайдеры: `cbr.ts` (cbr-xml-daily.ru, кросс-курсы), `moex.ts` (ISS, TQBR/SNDX), `yahoo.ts` (chart API, до 4 запросов параллельно, запасной хост query2), `coingecko.ts` (кэш ≥55 с).
-- HTTP идёт **через Rust** (`net.rs`, команда `http_get`): без CORS, с User-Agent браузера, таймаутами и белым списком хостов. Новый хост нужно добавить в белый список в `net.rs`.
-- **MOEX:** `iss.moex.com` подписан Russian Trusted Root CA, которого нет в Windows. Rust сначала пробует HTTPS, при ошибке TLS переходит на `http://`. Если положить `russian_trusted_root_ca.cer` в папку конфига, он будет доверенным только для MOEX.
-- Котировки запрашивает только окно виджета (`useQuotes(config, true)`). Превью в настройках читает кэш из localStorage (`fetchEnabled=false`).
-
-### Локализация (RU/EN)
-
-- `src/i18n.ts`: функция `t('Русская строка', {vars})`. **Ключ — сама русская строка**, словарь `EN` переводит её на английский; если перевода нет, показывается ключ. Плейсхолдеры пишутся как `{name}`.
-- Язык хранится в `config.display.language`, по умолчанию `'ru'`. `App.tsx` вызывает `setLang()` при каждом рендере до рендера детей, поэтому `t()` работает без контекста.
-- Переключатель RU/EN есть **только в шапке окна настроек**, в виджете его быть не должно (так решил пользователь). Переключение меняет и `numberLocale`.
-- `Section`, `Row`, `SliderRow` из `settings/ui.tsx` сами переводят `title/subtitle/label/hint/unit`, поэтому в них передавай русскую строку без `t()`. Названия групп, источников и встроенных инструментов переводятся там, где выводятся (`t(GROUP_LABELS[g])`, `displayName()`).
-- Новая строка в UI: оберни её в `t()` и добавь перевод в `EN`. Не называй локальную переменную `t`: она затеняет импорт (в коде уже есть `ty`, `ty0`, `timer`).
-- Трей и заголовок окна настроек переводятся в Rust: `tray::labels(lang)`, `TrayHandles::set_lang`, `window::settings_title`.
-
-### Rust (`src-tauri/src`)
-
-- `lib.rs`:
-  - плагины autostart (флаг `--autostart`, старт сразу в трей), single-instance (повторный запуск открывает настройки), dialog, window-state (только позиция);
-  - `CloseRequested` у виджета прячет окно;
-  - `ExitRequested` без кода отменяется, чтобы приложение жило в трее.
-- `window.rs`: `apply`, `show_settings`, `reset_position`, `set_glass` (Acrylic/Blur/Mica через window-vibrancy), команды автозапуска.
-- `tray.rs`: меню трея; левый клик по значку открывает настройки.
-- `fonts.rs`: список шрифтов из реестра.
-- Права окон описаны в `capabilities/default.json`. Новый вызов `@tauri-apps/api/window` требует нового разрешения там.
-
-## Грабли, на которые уже наступали
-
-- **В колбэке single-instance нельзя запускать async-команду**: future выбрасывается, и окно не открывается. Используй синхронную `window::show_settings`.
-- **Vite перезагружал окна** из-за файлов в `src-tauri/target*`. Теперь там `server.watch.ignored: ['**/src-tauri/**']`, не убирай это.
-- **Превью дёргалось** из-за обратной связи CSS zoom. `FitToWidth` делит измеренную ширину на текущий zoom и меняет его только при разнице ≥0,02. У контейнера `scrollbarGutter: 'stable'`.
-- MUI `shape.borderRadius = 4`: в `sx` значение `borderRadius: 4` даёт 16 px, а `7` даёт 28 px.
-- Нативное стекло прямоугольное, поэтому при нём скругление карточки отключается (`glassActive`).
-- WebView2 не попадает на скриншоты через CopyFromScreen/BitBlt. Снимать окно нужно через `PrintWindow` с флагом 2.
-- PowerShell 5.1 читает `.ps1` без BOM как ANSI, и кириллица в скрипте ломается. Сохраняй скрипты в UTF-8 **с BOM**.
-- Bash-heredoc с кириллицей и кавычками иногда падает. Длинные скрипты пиши в файл в scratchpad и запускай оттуда.
+- `App::ui(&mut self, ui: &mut Ui, frame)` вместо `update`; панели: `egui::Panel::top/left/right(..).show(ui, ..)`;
+  `Ui::id()` устарел → `scope_id()`; `Rounding` → `CornerRadius` (u8), `Margin` — i8.
+- Пока корневое окно скрыто, `ui()` не вызывается — а окно настроек живёт внутри него; поэтому при скрытом виджете
+  и открытых настройках шлётся `ViewportCommand::RequestPaintWhileHidden`.
+- `MenuEvent::set_event_handler(Some(Arc::new(..)))` в muda 0.22 требует `Arc`, а `TrayIconEvent` — просто замыкание.
+- Встроенных в egui 0.37 шрифтов `NotoEmoji-Regular`/`emoji-icon-font` нет — ссылка на отсутствующий шрифт = паника
+  при старте. Запасные берутся только из реально загруженных.
+- `StartDrag` надо слать в момент нажатия кнопки: после `drag_started` (сдвиг на несколько px) Windows уже не начинает перенос.
+- Разделитель разрядов — U+00A0: узкий U+202F в Segoe UI после «1» визуально пропадает.
+- У immediate viewport нет AccessKit — окно настроек через UI Automation не управляется. Для проверки вкладок
+  используй `--settings N`.
+- CoinGecko быстро режет частые перезапуски (429): memo только в памяти. При серии тестовых запусков крипта уйдёт в «кэш» — подожди минуту.
 
 ## Как проверять
 
-- UI без Rust: `npm run dev`, затем открой `http://localhost:1420/#settings` во встроенном браузере. Конфиг тогда хранится в localStorage, и Yahoo в браузере блокируется CORS — это нормально.
-- Реальное приложение: `npm run app:dev` или `release\QuotesWidget-portable.exe`.
-- UI Automation (PowerShell, `UIAutomationClient`) читает дерево окна настроек: WebView2 его отдаёт, но заполняет лениво, поэтому первый поиск может ничего не найти. Кнопки-переключатели MUI поддерживают `TogglePattern`, а не `InvokePattern`. Имя значка трея в UIA совпадает с его подсказкой (класс `SystemTray.NormalButton`).
-- Контекстное меню трея автоматически не открыть: computer use даёт для Explorer только левый клик, а синтетические клики в панель задач слать нельзя. Попроси пользователя открыть меню правым кликом.
-- Перед выдачей: `npx tsc --noEmit`, `cargo check`, сборка релиза и проверка времени файлов в `release/`.
+- Тестовые запуски — с отдельной папкой конфига, чтобы не трогать настройки пользователя:
+  `$env:APPDATA = '<scratchpad>\appdata'` перед `Start-Process` (дочерний процесс её наследует).
+- Скриншоты окна: `PrintWindow(hwnd, dc, 2)` + обрезка рамки через `DwmGetWindowAttribute(9)`; прозрачные поля
+  получаются чёрными. Для README карточку делают непрозрачной (`bgOpacity: 100`) и кладут на градиентную подложку.
+- Клики/перетаскивание в окно виджета для проверки: `SetProcessDpiAwarenessContext(-4)`, `SetCursorPos` + `mouse_event`.
+  В PowerShell передавай `[NullString]::Value`, а не `$null`, в строковые параметры P/Invoke (`$null` становится `""`).
+- Click-through проверяется флагом `WS_EX_TRANSPARENT` (0x20) в `GetWindowLong(hwnd, -20)`.
+- Значок трея по умолчанию попадает в скрытые значки Windows 11 — UIA его не видит; наличие проверяй по окну класса `tray_icon_app`.
+- Контекстное меню трея автоматически не открыть (computer use даёт для Explorer только левый клик, синтетические
+  клики в панель задач запрещены) — попроси пользователя.
+- PowerShell 5.1 читает `.ps1` без BOM как ANSI — скрипты с кириллицей сохраняй в UTF-8 с BOM. Bash-heredoc с
+  кириллицей и `\` портит экранирование — длинные правки делай Python-скриптом из файла или инструментом Edit.
+- Перед выдачей: `cargo build` без предупреждений, `cargo test`, release-сборка и проверка времени файлов в `release\`.

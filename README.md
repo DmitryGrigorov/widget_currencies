@@ -1,8 +1,9 @@
 # Quotes Widget — a Material You desktop widget for Windows
 
 A transparent desktop widget for exchange rates, Moscow Exchange stocks (₽), US stocks ($) and crypto.
-Built with **Tauri 2 + React 18 + TypeScript + MUI v6** and Material You Dynamic Color
-(`@material/material-color-utilities`). The installer is ~4–5 MB and the app runs as a single WebView2 process.
+Written entirely in **Rust** with [egui](https://github.com/emilk/egui) — no Electron, no WebView, no Node.js:
+one ~6 MB `.exe` without an installer. Colors come from Material You Dynamic Color
+([`material-colors`](https://crates.io/crates/material-colors), SchemeTonalSpot).
 
 [Русская версия](README.ru.md)
 
@@ -31,91 +32,85 @@ Built with **Tauri 2 + React 18 + TypeScript + MUI v6** and Material You Dynamic
 ## Features
 
 - **Truly transparent, frameless window.** Card background from 0 to 100 %, “floating” numbers with a text
-  shadow, CSS backdrop blur and native Windows glass (Acrylic / Blur / Mica).
+  shadow, and native Windows glass under the widget (Acrylic / Blur / Mica).
 - **Window behavior.** Drag from anywhere; lock the position with click-through; window levels
   “Always on top”, “Normal” and “On the desktop”; a “Ghost” mode that fades the widget under the cursor.
+  The widget sizes itself to its content and remembers its position.
 - **Tray menu.** Settings, Refresh now, Lock position, Reset position, Show / hide, Start with Windows
   (checkbox), Exit. A left click on the icon opens the settings.
-- **Autostart** via `tauri-plugin-autostart` (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-  with `--autostart`). The release build uses `windows_subsystem = "windows"`, so it starts silently to the tray.
+- **Autostart** through `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--autostart`. The release
+  build is a GUI-subsystem app, so it starts silently without a console. Launching the `.exe` a second time
+  opens the settings of the running widget.
 - **Data sources:**
   - Bank of Russia rates via `cbr-xml-daily.ru`, including cross rates such as USD/KZT;
   - MOEX ISS for TQBR stocks and SNDX indices;
   - the Yahoo Finance chart API;
   - CoinGecko.
 
-  Every row has a sparkline for the day or the week, market status and update time. Failures of one source
-  never affect the others: the widget falls back to cached quotes.
+  Every row has a sparkline for the day or the week, market status and update time. Sources are polled in
+  parallel; a failing one never affects the others, and the widget falls back to the last cached quotes.
 - **Layouts:** list, table, scrolling or static ticker, grid. Instruments can be grouped into blocks or tabs.
-- **Material You settings window** with four tabs and a Live Preview. The config is saved automatically to
-  `%APPDATA%\com.quoteswidget.desktop\config.json` and can be exported or imported as JSON.
+- **Material You settings window** with four tabs and a Live Preview that draws exactly the same scene as the
+  widget. The config is saved automatically to `%APPDATA%\com.quoteswidget.desktop\config.json` and can be
+  exported or imported as JSON. Any installed Windows font can be used.
 - **Russian and English UI.** The RU / EN switch sits in the settings header and also changes the widget and the tray menu.
 
 ## Download
 
 Grab the latest build from [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
+`QuotesWidget.exe` (or the same file in a `.zip`). There is nothing to install — put it anywhere and run it.
 
-- `QuotesWidget-<version>-setup.exe` — **recommended**, per-user installer (no admin rights);
-- `QuotesWidget-<version>-x64.msi` — MSI package;
-- `QuotesWidget-<version>-portable.exe` — portable build, just run it.
-
-Windows 10/11 x64 with WebView2 is required. The binaries are not code-signed, so SmartScreen may warn:
+Windows 10/11 x64 is required. The binary is not code-signed, so SmartScreen may warn:
 click **More info → Run anyway**.
-
-When you build it yourself (see below), the same files appear in the `release\` folder.
 
 ## Building
 
-Requirements:
+Requirements: Rust (stable, MSVC toolchain) and Visual Studio Build Tools with “Desktop development with C++”.
 
-- Node.js 20+;
-- Rust (stable, MSVC toolchain);
-- Visual Studio Build Tools with “Desktop development with C++”.
+Run in development mode:
 
 ```powershell
-npm install
+cargo run
 ```
 
-Run the app in development mode (Vite on port 1420 + `cargo run`):
+Open the settings right away (tab 0–3):
 
 ```powershell
-npm run app:dev
+cargo run -- --settings 2
 ```
 
-Release build (portable `.exe`, NSIS and MSI), copied to `release\` afterwards:
+Release build — `QuotesWidget.exe` and a `.zip` in the `release\` folder:
 
 ```powershell
-npm run app:build
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 ```
 
-Copy already built files into `release\` again without rebuilding:
+Network tests for all four sources (skipped by default):
 
 ```powershell
-npm run release:collect
+cargo test -- --ignored
 ```
-
-`npm run dev` opens the UI in a regular browser for layout work. It has no window or tray features, and
-Yahoo requests are blocked by CORS there. Icons are regenerated from `app-icon.svg` with `npm run icons`.
 
 ## Project structure
 
 ```
 widget_currencies/
-├─ index.html                 # shared entry point for both windows
-├─ src/
-│  ├─ App.tsx                 # picks the window by its Tauri label, MUI theme, UI language
-│  ├─ i18n.ts                 # RU/EN strings: the key is the Russian text, EN dictionary inside
-│  ├─ platform.ts             # Tauri bridge (invoke/events/window) with browser fallbacks
-│  ├─ config/                 # defaults, merging, config.json load/save, Live Preview events
-│  ├─ services/               # retries + circuit breaker, TTL cache, providers (cbr, moex, yahoo, coingecko)
-│  ├─ hooks/                  # quotes polling, window auto-size, ghost-mode cursor, system theme
-│  ├─ theme/material.ts       # M3 SchemeTonalSpot → MUI theme, presets, gain/loss colors
-│  ├─ widget/                 # Widget (window), WidgetView (layouts), Sparkline (SVG)
-│  └─ settings/               # settings window, 4 tabs, shared UI pieces
-├─ scripts/collect-release.mjs
-└─ src-tauri/
-   ├─ tauri.conf.json         # transparent widget window, NSIS/MSI bundles
-   └─ src/                    # lib.rs, config.rs, window.rs, tray.rs, net.rs, fonts.rs
+├─ Cargo.toml
+├─ build.rs                   # exe icon and file description
+├─ assets/                    # icon.ico, icon.png, tray.png
+├─ scripts/release.ps1        # release build into .\release
+└─ src/
+   ├─ main.rs                 # single instance, transparent root window, eframe start
+   ├─ app.rs                  # widget window, background quotes thread, tray actions, window state
+   ├─ view.rs                 # widget scene: list / table / ticker / grid, chips, sparklines, status line
+   ├─ settings.rs             # settings window (second native window) with Live Preview
+   ├─ theme.rs                # Material You tokens from the seed color, egui style
+   ├─ config.rs               # config.json (same format as before), defaults, atomic save
+   ├─ i18n.rs                 # RU/EN: the key is the Russian text, EN dictionary inside
+   ├─ format.rs               # prices, changes, dates for RU and EN
+   ├─ fonts.rs                # Windows fonts from the registry, one egui family per weight
+   ├─ platform.rs             # tray, autostart, single instance, click-through cursor check, glass
+   └─ quotes/                 # HTTP with retries + circuit breaker, TTL cache, cbr / moex / yahoo / coingecko
 ```
 
 ## Notes on data sources
@@ -123,14 +118,15 @@ widget_currencies/
 - **MOEX** data is delayed by about 15 minutes without a subscription.
 - `iss.moex.com` uses a certificate signed by the **Russian Trusted Root CA**, which Windows does not trust
   by default. The app tries HTTPS first and falls back to `http://iss.moex.com` on a TLS error (public market data).
-  To stay on HTTPS, put the root certificate at
-  `%APPDATA%\com.quoteswidget.desktop\russian_trusted_root_ca.cer`. It is trusted for MOEX requests only.
+  HTTPS uses the Windows certificate store, so installing that root certificate in Windows keeps MOEX on HTTPS.
 - **Yahoo Finance** is an unofficial keyless API: one request per ticker, at most 4 in parallel, with `query2` as a fallback host.
 - **CoinGecko** has a small free quota, so responses are cached for at least 55 seconds.
-- All HTTP goes through Rust: no CORS, browser User-Agent, timeouts and a host whitelist.
+- HTTP runs in a background thread (`ureq` + Windows TLS) with a browser User-Agent, timeouts and retries.
+- Archived Bank of Russia rates are cached on disk (`memo.json`), the last quotes in `quotes.json`.
 
 ## Limitations
 
 - “On the desktop” keeps the window below others (`always_on_bottom`); Win+D hides it.
 - Native glass (Acrylic / Mica) is rectangular and covers the whole window, so card corners are not rounded with it.
+- There is no CSS-style blur of the card itself any more; use Windows glass to blur what is behind the widget.
 - A locked widget ignores clicks; unlock it from the tray or the settings.
