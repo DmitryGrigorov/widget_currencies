@@ -256,7 +256,6 @@ pub fn show(ctx: &egui::Context, app: &mut App, open: &mut bool) {
         if ui.ctx().input(|i| i.viewport().close_requested()) {
             *open = false;
         }
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(t("Настройки виджета котировок")));
         window(ui, app, &mut st);
     });
     app.put_settings(st);
