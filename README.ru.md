@@ -56,7 +56,7 @@
 ## Скачать
 
 Готовая сборка — на странице [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
-`QuotesWidget.exe` (или он же в `.zip`). Устанавливать ничего не нужно — положите файл куда угодно и запустите.
+`WidgetCurrencies.exe` (или он же в `.zip`). Устанавливать ничего не нужно — положите файл куда угодно и запустите.
 
 Нужна Windows 10/11 x64. Файл не подписан, поэтому SmartScreen может предупредить:
 «Подробнее → Выполнить в любом случае».
@@ -77,7 +77,7 @@ cargo run
 cargo run -- --settings 2
 ```
 
-Релиз — `QuotesWidget.exe` и `.zip` в папке `release\`:
+Релиз — `WidgetCurrencies.exe` и `.zip` в папке `release\`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1

@@ -58,7 +58,7 @@ one ~6 MB `.exe` without an installer. Colors come from Material You Dynamic Col
 ## Download
 
 Grab the latest build from [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
-`QuotesWidget.exe` (or the same file in a `.zip`). There is nothing to install — put it anywhere and run it.
+`WidgetCurrencies.exe` (or the same file in a `.zip`). There is nothing to install — put it anywhere and run it.
 
 Windows 10/11 x64 is required. The binary is not code-signed, so SmartScreen may warn:
 click **More info → Run anyway**.
@@ -79,7 +79,7 @@ Open the settings right away (tab 0–3):
 cargo run -- --settings 2
 ```
 
-Release build — `QuotesWidget.exe` and a `.zip` in the `release\` folder:
+Release build — `WidgetCurrencies.exe` and a `.zip` in the `release\` folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1

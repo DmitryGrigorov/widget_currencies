@@ -17,7 +17,7 @@ cargo run -- --settings 2                   # сразу открыть наст
 cargo build                                 # проверка; предупреждений быть не должно
 cargo test                                  # юнит-тесты (форматирование чисел)
 cargo test -- --ignored --nocapture         # сетевые тесты поиска во всех 4 источниках
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1   # release\QuotesWidget.exe + .zip
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1   # release\WidgetCurrencies.exe + .zip
 ```
 
 Перед `cargo build` останови запущенный `quotes-widget.exe`: Windows не даёт перезаписать работающий exe.
