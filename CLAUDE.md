@@ -1,87 +1,82 @@
-# CLAUDE.md — Quotes Widget
+# CLAUDE.md — Widget Currencies
 
-Десктопный виджет котировок для Windows 10/11: курсы ЦБ РФ, акции Мосбиржи (₽), рынок США ($), крипта.
-Стек: **чистый Rust** — eframe/egui 0.37 (glow), `tray-icon`, `ureq` 3 (native-tls), `material-colors`, `rfd`,
-`window-vibrancy`, `winreg`, `windows-sys`. Ни WebView, ни Node.js нет: один exe ~6 МБ.
-Пользовательская документация — `README.md` (английский, основной для GitHub) и `README.ru.md`; скриншоты лежат в `docs/screenshots/`.
-Репозиторий: https://github.com/DmitryGrigorov/widget_currencies. Версия 1.x (Tauri + React) — в ветке `main` до слияния
-нативной версии и в релизе v1.0.0.
+Нативное приложение котировок для Windows 10/11 в стиле «Акций» macOS: курсы ЦБ РФ, акции Мосбиржи (₽), рынок США ($), крипта.
+Два режима одного окна: **полное окно** (список + интерактивный график + показатели, настройки — экраном внутри) и
+**компактный прозрачный виджет**. Стек — **чистый Rust**: eframe/egui 0.37 (glow), tokio + reqwest 0.13 (native-tls),
+async-trait, rusqlite (bundled), `tray-icon`, `global-hotkey`, `material-colors`, `rfd`, `window-vibrancy`, `winreg`,
+`windows-sys`. Один exe ~8,5 МБ.
+Документация — `README.md` (английский, основной для GitHub) и `README.ru.md`; скриншоты — `docs/screenshots/`.
+Репозиторий: https://github.com/DmitryGrigorov/widget_currencies. Файлы релизов называются `WidgetCurrencies*`.
 
 Общение с пользователем, комментарии в коде и подписи по умолчанию — на русском.
 
 ## Команды
 
 ```powershell
-cargo run                                   # виджет (debug, с консолью)
-cargo run -- --settings 2                   # сразу открыть настройки на вкладке 0..3
-cargo build                                 # проверка; предупреждений быть не должно
-cargo test                                  # юнит-тесты (форматирование чисел)
-cargo test -- --ignored --nocapture         # сетевые тесты поиска во всех 4 источниках
+cargo run                                   # debug, с консолью
+cargo run -- --settings 2                   # сразу полное окно с настройками на вкладке 0..3
+cargo build                                 # предупреждений быть не должно
+cargo test                                  # юнит-тесты
+cargo test -- --ignored --nocapture --test-threads=1   # сетевые: поиск, котировки, история 8 периодов у всех источников
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1   # release\WidgetCurrencies.exe + .zip
 ```
 
-Перед `cargo build` останови запущенный `quotes-widget.exe`: Windows не даёт перезаписать работающий exe.
+Перед `cargo build` останови свой `quotes-widget.exe` (debug) — Windows не даёт перезаписать работающий exe.
+**Не трогай `QuotesWidget.exe` / `WidgetCurrencies.exe` пользователя** — это его рабочий виджет.
 Release-сборка (`lto`, `codegen-units = 1`) идёт ~2 минуты.
 
 ## Архитектура (`src/`)
 
-- `main.rs` — единственный экземпляр (`platform::claim_single_instance`: мьютекс + именованное событие; повторный
-  запуск будит первый, тот открывает настройки), корневое окно: прозрачное, без рамки, без кнопки на панели задач.
-- `app.rs` — `App` (eframe::App):
-  - **фоновый поток котировок** (`spawn_worker`): таймер `update.intervalSec`, команды `Cmd::Refresh` и
-    `Cmd::Config` по каналу; результаты в `Arc<Mutex<Shared>>`, после каждого опроса `quotes.json` и `request_repaint`;
-  - конфиг меняется прямо в `app.cfg`; `sync_config` замечает изменения, шлёт их в поток и сохраняет с задержкой 400 мс;
-  - `apply_window` применяет click-through (`MousePassthrough`), уровень окна, стекло и язык трея только при изменении;
-  - окно виджета: `view::build` → фигуры → `InnerSize` под размер сцены (+12 px под тень); перетаскивание
-    `StartDrag` **по нажатию** (не по `drag_started`), панель кнопок при наведении, вкладки групп;
-  - «Призрак»: окно в click-through не получает мышь, поэтому позиция курсора проверяется WinAPI (`platform::cursor_over`).
-- `view.rs` — **сцена виджета**: из конфига и котировок строит `Vec<Shape>` от (0,0) и размер. Её рисует и окно
-  виджета, и Live Preview (уменьшенная через `TSTransform`). Раскладки list/table/ticker/grid, плашки, спарклайны
-  (меш с градиентом), подвал со статусом бирж. Тень текста — тот же galley со сдвигом.
-- `settings.rs` — окно настроек как **immediate viewport** (`ctx.show_viewport_immediate`) внутри `App::ui`; 4 вкладки,
-  свои M3-контролы (`section`, `row`, `seg`, `switch`, `slider_row`), поиск инструментов в отдельном потоке с задержкой 350 мс.
-- `theme.rs` — `M3` из seed через `DynamicScheme::by_variant(.., Variant::TonalSpot, ..)`, цвета роста/падения, стиль egui.
-- `config.rs` — тот же `config.json`, что у версии на Tauri (camelCase, `#[serde(default)]` везде), `%APPDATA%\com.quoteswidget.desktop`.
-  Новое поле: добавь в структуру с дефолтом — старые файлы читаются. Позиция окна — `window.x/y`.
-- `i18n.rs` — `t("Русская строка")`, `tv("… {x}", &[("x", v)])`; словарь `EN` (перенесён из React-версии) + `EXTRA`
-  для новых строк. Язык глобальный (`set_lang`). `section/row/slider_row` переводят подписи сами — передавай русский ключ.
-- `fonts.rs` — шрифты из реестра; для виджета регистрируются семейства `w300…w800` (egui не умеет толщину),
-  `icons` (Segoe Fluent Icons / MDL2 — значки панели и вкладок), `ui-bold`.
-- `quotes/` — `net.rs` (ureq, повторы, «предохранитель», MOEX HTTPS→HTTP), `cache.rs` (TTL-memo; `persist` → `memo.json`),
-  провайдеры `cbr/moex/yahoo/coingecko`, `mod.rs` (оркестратор `fetch_quotes`, `search`, `map_limit`).
-- `platform.rs` — трей (`TrayAction` через канал), автозапуск (HKCU Run, `QuotesWidget`), стекло, hwnd.
+- `main.rs` — единственный экземпляр (`platform::claim_single_instance`; имена мьютекса/события зависят от папки данных,
+  поэтому тестовые запуски с другой `%APPDATA%` не мешают рабочему виджету), корневое окно: прозрачное, без рамки и кнопки на панели задач.
+- `app.rs` — `App`: режим окна (`cfg.window.mode` = expanded | compact) применяется в `apply_mode` только при смене;
+  `apply_window` — click-through, уровень окна, стекло, язык трея, горячая клавиша (тоже только при изменении);
+  `track_position` — позиция виджета (`window.x/y`) и геометрия полного окна (`window.expanded`, `expandedMaximized`);
+  `handle_actions` — трей, горячая клавиша, повторный запуск; `update_activity` — `Cmd::Active(false)`, когда окно скрыто/свёрнуто
+  (сервис ставит опрос на паузу); подсказка трея — цена `detail.trayTicker`.
+- `expanded.rs` — полное окно: `titlebar` (перетаскивание, двойной клик, кнопки), `resize_edges` (BeginResize),
+  `sidebar` (поиск сразу по 4 источникам, список, плашки `detail.badge` = pct|abs|range, перетаскивание, контекстное меню),
+  `detail` (шапка с подменой цены под курсором, 8 периодов, график, сетка 3×2 со шкалой 52W).
+- `chart.rs` — график: Catmull-Rom кривая, градиентная заливка мешем, базовая линия `Series::baseline`, оси, перекрестие; возвращает точку под курсором.
+- `view.rs` — сцена компактного виджета (list/table/ticker/grid), она же Live Preview в настройках.
+- `settings.rs` — экран настроек (`embedded`) внутри полного окна; 4 вкладки, свои M3-контролы.
+- `data/` — `mod.rs` (модель `Quote` c open/prevClose/dayLow/dayHigh/w52, `Timeframe` с TTL, `Series`, трейт `MarketDataProvider`,
+  общий `rt()` tokio), `service.rs` (опрос котировок, `enrich` показателей из кэшированных рядов, `Charts::get` — сначала
+  SQLite, затем фоновое обновление; вызывается из UI каждый кадр и не ждёт сеть), `store.rs` (SQLite `%APPDATA%\widget_currencies\cache.db`),
+  `net.rs` (повторы, «предохранитель», MOEX HTTPS→HTTP), `cache.rs` (memo в памяти + persist в SQLite), провайдеры.
+- Запасные пути: CoinGecko → Yahoo (`TICKER-USD`) при ошибке/лимите и для 5Y; пары ЦБ к рублю в 1D/1W → MOEX CETS
+  (`moex::fx_history`), история ЦБ 1M–5Y → `cbr.ru/scripts/XML_dynamic.asp`. Для «смешанного» графика пары ЦБ показатели
+  считаются по биржевому ряду, а в шапке остаётся официальный курс (флаг `mixed` в `expanded::detail`).
+- `config.rs` — `%APPDATA%\widget_currencies\config.json`; при первом запуске копируется из старой `com.quoteswidget.desktop`.
+  Новое поле — в структуру с дефолтом (`#[serde(default)]`), старые файлы читаются.
+- `i18n.rs` — `t("Русская строка")`, словари `EN` + `EXTRA` (новые строки добавляй в `EXTRA`).
 
 ## Грабли egui 0.37 / Windows, на которые уже наступали
 
-- `App::ui(&mut self, ui: &mut Ui, frame)` вместо `update`; панели: `egui::Panel::top/left/right(..).show(ui, ..)`;
-  `Ui::id()` устарел → `scope_id()`; `Rounding` → `CornerRadius` (u8), `Margin` — i8.
-- Пока корневое окно скрыто, `ui()` не вызывается — а окно настроек живёт внутри него; поэтому при скрытом виджете
-  и открытых настройках шлётся `ViewportCommand::RequestPaintWhileHidden`.
-- `MenuEvent::set_event_handler(Some(Arc::new(..)))` в muda 0.22 требует `Arc`, а `TrayIconEvent` — просто замыкание.
-- Встроенных в egui 0.37 шрифтов `NotoEmoji-Regular`/`emoji-icon-font` нет — ссылка на отсутствующий шрифт = паника
-  при старте. Запасные берутся только из реально загруженных.
-- `StartDrag` надо слать в момент нажатия кнопки: после `drag_started` (сдвиг на несколько px) Windows уже не начинает перенос.
-- Разделитель разрядов — U+00A0: узкий U+202F в Segoe UI после «1» визуально пропадает.
-- У immediate viewport нет AccessKit — окно настроек через UI Automation не управляется. Для проверки вкладок
-  используй `--settings N`.
-- **Не шли `ViewportCommand` каждый кадр** (например `Title`): любая команда будит следующий кадр → бесконечная
-  перерисовка на частоте монитора (так было в 2.0.0: 88 % CPU с открытыми настройками). Параметры окна настроек задаются
-  через `ViewportBuilder` — egui сам применяет изменения. Что будит кадры, показывает `QW_DEBUG_REPAINT=1` (debug-сборка, вывод в консоль).
-- В простое виджет перерисовывается раз в секунду (часы в подвале); при перетаскивании — с частотой монитора, это нормально.
-- CoinGecko быстро режет частые перезапуски (429): memo только в памяти. При серии тестовых запусков крипта уйдёт в «кэш» — подожди минуту.
+- `App::ui(&mut self, ui, frame)`; панели `egui::Panel::*(..).show(ui, ..)`; `ui.scope_id()` вместо `ui.id()`;
+  `CornerRadius` (u8), `Margin` (i8); области — `ui.scope_builder(UiBuilder::new().max_rect(r), ..)`.
+- **Не шли `ViewportCommand` каждый кадр** — любая команда будит следующий кадр (так было в 2.0.0: 88 % CPU). Всё применяется
+  через `Applied` только при изменении. Что будит кадры, показывает `QW_DEBUG_REPAINT=1` (debug, вывод в консоль).
+- `StartDrag` — по нажатию кнопки (после `drag_started` Windows уже не начинает перенос). Поэтому двойной клик по компактному
+  виджету ловится вручную (`last_press`, 0,4 с); очень быстрый второй клик (<150 мс) Windows может съесть циклом переноса.
+- `MenuEvent::set_event_handler` требует `Arc`; `GlobalHotKeyEvent` — фильтруй `HotKeyState::Pressed`.
+- Встроенных шрифтов egui `NotoEmoji-Regular`/`emoji-icon-font` в 0.37 нет — ссылка на отсутствующий = паника при старте.
+- Разделитель разрядов — U+00A0 (узкий U+202F в Segoe UI после «1» не виден).
+- Внутри `Layout::right_to_left` горизонтальная группа идёт справа налево — `seg` добавляет кнопки с конца.
+- CoinGecko быстро отвечает 429 на частые запуски — сработает запасной Yahoo; в тестах не долби его подряд.
+- reqwest без фичи `charset` декодирует ответ как UTF-8 — для XML ЦБ (windows-1251) парсим только ASCII-поля.
 
 ## Как проверять
 
-- Тестовые запуски — с отдельной папкой конфига, чтобы не трогать настройки пользователя:
-  `$env:APPDATA = '<scratchpad>\appdata'` перед `Start-Process` (дочерний процесс её наследует).
-- Скриншоты окна: `PrintWindow(hwnd, dc, 2)` + обрезка рамки через `DwmGetWindowAttribute(9)`; прозрачные поля
-  получаются чёрными. Для README карточку делают непрозрачной (`bgOpacity: 100`) и кладут на градиентную подложку.
-- Клики/перетаскивание в окно виджета для проверки: `SetProcessDpiAwarenessContext(-4)`, `SetCursorPos` + `mouse_event`.
-  В PowerShell передавай `[NullString]::Value`, а не `$null`, в строковые параметры P/Invoke (`$null` становится `""`).
-- Click-through проверяется флагом `WS_EX_TRANSPARENT` (0x20) в `GetWindowLong(hwnd, -20)`.
-- Значок трея по умолчанию попадает в скрытые значки Windows 11 — UIA его не видит; наличие проверяй по окну класса `tray_icon_app`.
-- Контекстное меню трея автоматически не открыть (computer use даёт для Explorer только левый клик, синтетические
-  клики в панель задач запрещены) — попроси пользователя.
-- PowerShell 5.1 читает `.ps1` без BOM как ANSI — скрипты с кириллицей сохраняй в UTF-8 с BOM. Bash-heredoc с
-  кириллицей и `\` портит экранирование — длинные правки делай Python-скриптом из файла или инструментом Edit.
-- Перед выдачей: `cargo build` без предупреждений, `cargo test`, release-сборка и проверка времени файлов в `release\`.
+- Тестовые запуски — с отдельной папкой: `$env:APPDATA = '<scratchpad>\appdata_x'` перед `Start-Process`.
+- Снимок окна: `PrintWindow(hwnd, dc, 2)` + обрезка рамки `DwmGetWindowAttribute(9)`; окно ищи по PID процесса, а не по
+  заголовку (заголовок «Widget Currencies» может быть и у рабочего виджета пользователя).
+- Клики: `SetProcessDpiAwarenessContext(-4)`, `SetCursorPos` + `mouse_event`; клавиши — `keybd_event` (горячую клавишу так
+  тоже можно проверить); в P/Invoke передавай `[NullString]::Value`, а не `$null` (`$null` становится `""`).
+- Ресурсы: рабочий набор/личная память/CPU процесса, VRAM — счётчики `\GPU Process Memory(*)\Dedicated Usage` по `pid_<id>_`.
+  Ориентир v3.0.0: полное окно ~158 МБ / 0,1 % CPU / 21 МБ VRAM, компактный ~106 МБ / 13 МБ VRAM.
+- Значок трея по умолчанию в скрытых значках Windows 11 — проверяй по окну класса `tray_icon_app`; меню трея кликами не открыть.
+- PowerShell 5.1: `.ps1` с кириллицей — UTF-8 с BOM; `Set-Content -Encoding utf8` добавляет BOM (не пиши так Cargo.toml / .rs).
+  Bash-heredoc портит `\` и кириллицу — правки делай Python-скриптом из файла или Edit.
+  **Python `open(p, 'w', newline=...)` с неверным `newline` обнуляет файл до ошибки** — используй `newline=chr(10)`.
+- Перед выдачей: `cargo build` без предупреждений, `cargo test`, сетевые тесты, release-сборка, время файлов в `release\`.

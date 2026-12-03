@@ -1,11 +1,17 @@
-# Quotes Widget — a Material You desktop widget for Windows
+# Widget Currencies — a Stocks-style quotes app and desktop widget for Windows
 
-A transparent desktop widget for exchange rates, Moscow Exchange stocks (₽), US stocks ($) and crypto.
-Written entirely in **Rust** with [egui](https://github.com/emilk/egui) — no Electron, no WebView, no Node.js:
-one ~6 MB `.exe` without an installer. Colors come from Material You Dynamic Color
-([`material-colors`](https://crates.io/crates/material-colors), SchemeTonalSpot).
+A native Windows 10/11 app for exchange rates, Moscow Exchange stocks (₽), US stocks ($) and crypto, inspired by
+the macOS **Stocks** app and styled with Material You. Written entirely in **Rust**
+([egui](https://github.com/emilk/egui), tokio, reqwest, SQLite) — no Electron, no WebView, no Node.js:
+one ~8.5 MB `.exe` without an installer.
 
 [Русская версия](README.ru.md)
+
+![Full window: watchlist, interactive chart and key metrics](docs/screenshots/expanded-en.png)
+
+![Scrubbing the chart shows the price and date under the cursor](docs/screenshots/expanded-scrub-en.png)
+
+### Compact widget mode
 
 <p align="center">
   <img src="docs/screenshots/widget-list-en.png" alt="Widget: dark theme" width="400">
@@ -21,53 +27,53 @@ one ~6 MB `.exe` without an installer. Colors come from Material You Dynamic Col
   <img src="docs/screenshots/widget-grid-en.png" alt="Widget: grid" width="400">
 </p>
 
-### Settings window
-
-![Settings: currencies and tickers](docs/screenshots/settings-instruments-en.png)
-
-![Settings: fonts and layout](docs/screenshots/settings-layout-en.png)
-
-![Settings: light theme and Dynamic Color](docs/screenshots/settings-theme-light-en.png)
-
 ## Features
 
-- **Truly transparent, frameless window.** Card background from 0 to 100 %, “floating” numbers with a text
-  shadow, and native Windows glass under the widget (Acrylic / Blur / Mica).
-- **Window behavior.** Drag from anywhere; lock the position with click-through; window levels
-  “Always on top”, “Normal” and “On the desktop”; a “Ghost” mode that fades the widget under the cursor.
-  The widget sizes itself to its content and remembers its position.
-- **Tray menu.** Settings, Refresh now, Lock position, Reset position, Show / hide, Start with Windows
-  (checkbox), Exit. A left click on the icon opens the settings.
-- **Autostart** through `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--autostart`. The release
-  build is a GUI-subsystem app, so it starts silently without a console. Launching the `.exe` a second time
-  opens the settings of the running widget.
-- **Data sources:**
-  - Bank of Russia rates via `cbr-xml-daily.ru`, including cross rates such as USD/KZT;
-  - MOEX ISS for TQBR stocks and SNDX indices;
-  - the Yahoo Finance chart API;
-  - CoinGecko.
-
-  Every row has a sparkline for the day or the week, market status and update time. Sources are polled in
-  parallel; a failing one never affects the others, and the widget falls back to the last cached quotes.
-- **Layouts:** list, table, scrolling or static ticker, grid. Instruments can be grouped into blocks or tabs.
-- **Material You settings window** with four tabs and a Live Preview that draws exactly the same scene as the
-  widget. The config is saved automatically to `%APPDATA%\com.quoteswidget.desktop\config.json` and can be
-  exported or imported as JSON. Any installed Windows font can be used.
-- **Russian and English UI.** The RU / EN switch sits in the settings header and also changes the widget and the tray menu.
+- **Two window modes**, switched from the title bar, the tray, or by double-clicking the widget:
+  - *Full window* — a frameless window with its own title bar: the watchlist on the left, the selected ticker on the right;
+  - *Compact widget* — a transparent desktop widget (list, table, ticker or grid) that remembers its position.
+- **Watchlist:** search across all sources at once with autocomplete, 1D mini charts, prices and colored change
+  badges. Clicking a badge cycles the whole list between **percent → points → day range**. Drag rows to reorder;
+  right-click to remove a ticker or show it in the tray tooltip.
+- **Ticker details:** big price, change over the selected period, market status and update time, timeframes
+  **1D · 1W · 1M · 3M · 6M · YTD · 1Y · 5Y**, and a 3×2 grid of key metrics: open, previous close, day range,
+  52-week range with a position bar, period change, currency and source.
+- **Interactive chart:** a smooth line with a gradient fill, a dashed baseline (previous close for 1D, period start
+  otherwise), green or red depending on where the price ends. Hover to scrub: a crosshair and marker follow the
+  cursor, and the header shows the exact price and date of that point.
+- **Windows integration:** Mica / Acrylic / Blur glass, rounded corners, resize from the edges, “Always on top”,
+  close to tray, a global hotkey (**Alt+Shift+C** by default) to show or hide the window, start with Windows
+  (`HKCU\…\Run`). The tray menu toggles visibility, mode and “always on top”; its tooltip shows the main ticker’s price.
+- **Data:** Bank of Russia, MOEX ISS, Yahoo Finance and CoinGecko behind one `MarketDataProvider` trait, with fallbacks
+  (CoinGecko → Yahoo when rate-limited or for 5Y, Bank of Russia pairs → MOEX FX market intraday). Requests run
+  in parallel on tokio; one failing source never affects the others.
+- **Local cache in SQLite:** last quotes, chart series per timeframe (90 s for 1D up to 6 h for 1Y/5Y) and long-lived
+  API responses. Switching tickers and timeframes is instant from the cache, with a background refresh. Offline, the
+  app shows cached data with an indicator.
+- **Low resource use:** polling pauses while the window is minimized or hidden; idle CPU stays around 0.1 %.
+- **Settings** (theme, Dynamic Color, fonts, layouts, update interval, window behavior, JSON export/import) open as
+  a screen inside the full window. **Russian and English UI.**
 
 ## Download
 
 Grab the latest build from [**Releases**](https://github.com/DmitryGrigorov/widget_currencies/releases/latest):
 `WidgetCurrencies.exe` (or the same file in a `.zip`). There is nothing to install — put it anywhere and run it.
+Settings from version 2 are picked up automatically.
 
 Windows 10/11 x64 is required. The binary is not code-signed, so SmartScreen may warn:
 click **More info → Run anyway**.
 
+## Resource use (v3.0.0, 14 tickers, Windows 11)
+
+| Mode | RAM (working set) | CPU idle | Dedicated VRAM |
+| --- | --- | --- | --- |
+| Full window | 158 MB | 0.09 % | 21 MB |
+| Compact widget | 106 MB | 0.07 % | 13 MB |
+| Full window minimized (polling paused) | 92 MB | 0.1 % | 21 MB |
+
 ## Building
 
 Requirements: Rust (stable, MSVC toolchain) and Visual Studio Build Tools with “Desktop development with C++”.
-
-Run in development mode:
 
 ```powershell
 cargo run
@@ -85,48 +91,45 @@ Release build — `WidgetCurrencies.exe` and a `.zip` in the `release\` folder:
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 ```
 
-Network tests for all four sources (skipped by default):
+Network tests for all sources and all timeframes (skipped by default):
 
 ```powershell
-cargo test -- --ignored
+cargo test -- --ignored --nocapture --test-threads=1
 ```
 
 ## Project structure
 
 ```
-widget_currencies/
-├─ Cargo.toml
-├─ build.rs                   # exe icon and file description
-├─ assets/                    # icon.ico, icon.png, tray.png
-├─ scripts/release.ps1        # release build into .\release
-└─ src/
-   ├─ main.rs                 # single instance, transparent root window, eframe start
-   ├─ app.rs                  # widget window, background quotes thread, tray actions, window state
-   ├─ view.rs                 # widget scene: list / table / ticker / grid, chips, sparklines, status line
-   ├─ settings.rs             # settings window (second native window) with Live Preview
-   ├─ theme.rs                # Material You tokens from the seed color, egui style
-   ├─ config.rs               # config.json (same format as before), defaults, atomic save
-   ├─ i18n.rs                 # RU/EN: the key is the Russian text, EN dictionary inside
-   ├─ format.rs               # prices, changes, dates for RU and EN
-   ├─ fonts.rs                # Windows fonts from the registry, one egui family per weight
-   ├─ platform.rs             # tray, autostart, single instance, click-through cursor check, glass
-   └─ quotes/                 # HTTP with retries + circuit breaker, TTL cache, cbr / moex / yahoo / coingecko
+src/
+├─ main.rs          single instance, transparent root window, eframe start
+├─ app.rs           window modes, title bar actions, tray and hotkey actions, pause when hidden
+├─ expanded.rs      full window: title bar, resize edges, watchlist with search and drag-and-drop, detail panel
+├─ chart.rs         interactive chart: smooth curve, gradient fill, baseline, axes, crosshair scrubbing
+├─ view.rs          compact widget scene: list / table / ticker / grid
+├─ settings.rs      settings screen with Live Preview
+├─ theme.rs         Material You tokens from the seed color, egui style
+├─ config.rs        config.json in %APPDATA%\widget_currencies (migrated from v2)
+├─ i18n.rs, format.rs, fonts.rs, platform.rs (tray, hotkey, autostart, glass, DWM corners)
+└─ data/
+   ├─ mod.rs        model, timeframes, MarketDataProvider trait, tokio runtime
+   ├─ service.rs    quote polling, chart series: cache first, then background refresh
+   ├─ store.rs      SQLite cache: quotes, candles + series_meta, http_cache
+   ├─ net.rs        reqwest with retries, per-host circuit breaker, MOEX HTTPS→HTTP fallback
+   ├─ cache.rs      TTL memo in memory and SQLite
+   └─ cbr.rs, moex.rs, yahoo.rs, coingecko.rs
 ```
 
 ## Notes on data sources
 
-- **MOEX** data is delayed by about 15 minutes without a subscription.
-- `iss.moex.com` uses a certificate signed by the **Russian Trusted Root CA**, which Windows does not trust
-  by default. The app tries HTTPS first and falls back to `http://iss.moex.com` on a TLS error (public market data).
-  HTTPS uses the Windows certificate store, so installing that root certificate in Windows keeps MOEX on HTTPS.
-- **Yahoo Finance** is an unofficial keyless API: one request per ticker, at most 4 in parallel, with `query2` as a fallback host.
-- **CoinGecko** has a small free quota, so responses are cached for at least 55 seconds.
-- HTTP runs in a background thread (`ureq` + Windows TLS) with a browser User-Agent, timeouts and retries.
-- Archived Bank of Russia rates are cached on disk (`memo.json`), the last quotes in `quotes.json`.
+- **Bank of Russia:** today’s rates from `cbr-xml-daily.ru`, history from the official `cbr.ru/scripts/XML_dynamic.asp`.
+  The official rate is set once a day, so 1D/1W charts for ruble pairs use the MOEX FX market (CETS); the chart says so.
+- **MOEX** data is delayed by about 15 minutes without a subscription. `iss.moex.com` uses a certificate signed by the
+  Russian Trusted Root CA; without it in the Windows store the app falls back to HTTP for this public data.
+- **Yahoo Finance** is an unofficial keyless API (at most 4 requests in parallel, `query2` as a fallback host).
+- **CoinGecko** free access is rate-limited and gives one year of history; the app falls back to Yahoo (`BTC-USD`).
 
 ## Limitations
 
-- “On the desktop” keeps the window below others (`always_on_bottom`); Win+D hides it.
-- Native glass (Acrylic / Mica) is rectangular and covers the whole window, so card corners are not rounded with it.
-- There is no CSS-style blur of the card itself any more; use Windows glass to blur what is behind the widget.
-- A locked widget ignores clicks; unlock it from the tray or the settings.
+- The full window has no taskbar button; use the tray icon or the hotkey.
+- Native glass (Acrylic / Mica) is rectangular in compact mode, so the card corners are not rounded with it.
+- A locked compact widget ignores clicks; unlock it from the tray or the settings.

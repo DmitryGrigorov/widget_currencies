@@ -1,4 +1,4 @@
-//! HTTP с защитой от сбоев:
+//! Асинхронный HTTP (reqwest + TLS Windows) с защитой от сбоев:
 //!  - повтор с экспоненциальной задержкой для временных ошибок (таймаут, 5xx, 429);
 //!  - «предохранитель» на хост: после серии ошибок хост временно не опрашивается;
 //!  - MOEX: если TLS к iss.moex.com не проходит (Russian Trusted Root CA не установлен
@@ -12,21 +12,16 @@ use std::time::{Duration, Instant};
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
-fn agent() -> &'static ureq::Agent {
-    static A: OnceLock<ureq::Agent> = OnceLock::new();
-    A.get_or_init(|| {
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::NativeTls)
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
-        ureq::Agent::config_builder()
+fn client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
             .user_agent(UA)
-            .timeout_connect(Some(Duration::from_secs(6)))
-            .timeout_global(Some(Duration::from_secs(15)))
-            .http_status_as_error(false)
-            .tls_config(tls)
+            .connect_timeout(Duration::from_secs(6))
+            .timeout(Duration::from_secs(15))
+            .gzip(true)
             .build()
-            .into()
+            .expect("http client")
     })
 }
 
@@ -61,13 +56,9 @@ fn host_of(url: &str) -> String {
     url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or("").to_string()
 }
 
-fn once(url: &str) -> Result<String, NetError> {
-    let mut resp = agent().get(url).call().map_err(|e| NetError {
-        msg: if matches!(e, ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed) {
-            t("нет подключения к сети")
-        } else {
-            e.to_string()
-        },
+async fn once(url: &str) -> Result<String, NetError> {
+    let resp = client().get(url).send().await.map_err(|e| NetError {
+        msg: if e.is_connect() || e.is_timeout() { t("нет подключения к сети") } else { e.to_string() },
         retryable: true,
         transport: true,
     })?;
@@ -75,41 +66,35 @@ fn once(url: &str) -> Result<String, NetError> {
     if !(200..300).contains(&code) {
         return Err(NetError { msg: format!("HTTP {code}"), retryable: code == 429 || code >= 500, transport: false });
     }
-    resp.body_mut()
-        .with_config()
-        .limit(16 * 1024 * 1024)
-        .read_to_string()
-        .map_err(|e| NetError { msg: e.to_string(), retryable: true, transport: true })
+    resp.text().await.map_err(|e| NetError { msg: e.to_string(), retryable: true, transport: true })
 }
 
-fn fetch(url: &str) -> Result<String, NetError> {
+async fn fetch(url: &str) -> Result<String, NetError> {
     if host_of(url) == "iss.moex.com" {
         if !MOEX_TLS_BROKEN.load(Ordering::Relaxed) {
-            match once(url) {
+            match once(url).await {
                 Ok(text) => return Ok(text),
                 Err(e) if !e.transport => return Err(e),
                 Err(_) => MOEX_TLS_BROKEN.store(true, Ordering::Relaxed),
             }
         }
-        return once(&url.replacen("https://", "http://", 1));
+        return once(&url.replacen("https://", "http://", 1)).await;
     }
-    once(url)
+    once(url).await
 }
 
-pub fn get_text(url: &str, retries: u32) -> Result<String, NetError> {
+pub async fn get_text(url: &str, retries: u32) -> Result<String, NetError> {
     let host = host_of(url);
     let prev_fails = {
         let map = breakers().lock().unwrap();
-        if let Some(b) = map.get(&host) {
-            if let Some(until) = b.until {
-                if until > Instant::now() {
-                    let secs = (until - Instant::now()).as_secs() + 1;
-                    return Err(NetError {
-                        msg: tv("{h}: пауза после ошибок ({s} с)", &[("h", &host), ("s", &secs.to_string())]),
-                        retryable: false,
-                        transport: false,
-                    });
-                }
+        if let Some(Breaker { until: Some(until), .. }) = map.get(&host) {
+            if *until > Instant::now() {
+                let secs = (*until - Instant::now()).as_secs() + 1;
+                return Err(NetError {
+                    msg: tv("{h}: пауза после ошибок ({s} с)", &[("h", &host), ("s", &secs.to_string())]),
+                    retryable: false,
+                    transport: false,
+                });
             }
         }
         map.get(&host).map(|b| b.fails).unwrap_or(0)
@@ -119,9 +104,9 @@ pub fn get_text(url: &str, retries: u32) -> Result<String, NetError> {
     for attempt in 0..=retries {
         if attempt > 0 {
             let jitter = (crate::format::now_ms() % 300) as u64;
-            std::thread::sleep(Duration::from_millis(700 * 2u64.pow(attempt - 1) + jitter));
+            tokio::time::sleep(Duration::from_millis(700 * 2u64.pow(attempt - 1) + jitter)).await;
         }
-        match fetch(url) {
+        match fetch(url).await {
             Ok(text) => {
                 breakers().lock().unwrap().remove(&host);
                 return Ok(text);
@@ -137,20 +122,15 @@ pub fn get_text(url: &str, retries: u32) -> Result<String, NetError> {
     }
     let fails = prev_fails + 1;
     // 15 с, 30 с, 1 мин … максимум 5 мин
-    let until = (fails >= 2).then(|| {
-        Instant::now() + Duration::from_millis((15_000u64 * 2u64.pow((fails - 2).min(5))).min(300_000))
-    });
+    let until = (fails >= 2)
+        .then(|| Instant::now() + Duration::from_millis((15_000u64 * 2u64.pow((fails - 2).min(5))).min(300_000)));
     breakers().lock().unwrap().insert(host, Breaker { fails, until });
     Err(last.unwrap_or(NetError { msg: "unknown error".into(), retryable: true, transport: true }))
 }
 
-pub fn get_json(url: &str, retries: u32) -> Result<Value, NetError> {
-    let text = get_text(url, retries)?;
-    serde_json::from_str(&text).map_err(|_| NetError {
-        msg: t("некорректный ответ сервера"),
-        retryable: false,
-        transport: false,
-    })
+pub async fn get_json(url: &str, retries: u32) -> Result<Value, NetError> {
+    let text = get_text(url, retries).await?;
+    serde_json::from_str(&text).map_err(|_| NetError { msg: t("некорректный ответ сервера"), retryable: false, transport: false })
 }
 
 /// Процентное кодирование для параметров запроса.

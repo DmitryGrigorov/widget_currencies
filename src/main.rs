@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod chart;
 mod config;
+mod data;
+mod expanded;
 mod fonts;
 mod format;
 mod i18n;
 mod platform;
-mod quotes;
 mod settings;
 mod theme;
 mod view;
@@ -20,7 +22,7 @@ fn main() -> eframe::Result {
     let cfg = config::load();
     let (rgba, width, height) = platform::icon_rgba(include_bytes!("../assets/icon.png"));
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Quotes Widget")
+        .with_title("Widget Currencies")
         .with_app_id("QuotesWidget")
         .with_transparent(true)
         .with_decorations(false)
@@ -40,5 +42,5 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     let settings_tab = args.iter().position(|a| a == "--settings").map(|i| args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or(0));
     let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
-    eframe::run_native("Quotes Widget", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, settings_tab)))))
+    eframe::run_native("Widget Currencies", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, settings_tab)))))
 }

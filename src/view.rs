@@ -5,7 +5,7 @@ use crate::config::{AppConfig, Group, Instrument, Source, GROUP_ORDER};
 use crate::fonts::weight_family;
 use crate::format::{self as fmt, display_name};
 use crate::i18n::{t, tv};
-use crate::quotes::{Market, Quote, QuoteMap};
+use crate::data::{Market, Quote, QuoteMap};
 use crate::theme::{alpha, M3};
 use egui::epaint::{Mesh, PathStroke, RectShape, Shadow, Vertex, WHITE_UV};
 use egui::{pos2, vec2, Color32, CornerRadius, FontId, Galley, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};

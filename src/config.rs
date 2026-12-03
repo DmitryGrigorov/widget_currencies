@@ -290,11 +290,58 @@ pub struct WindowCfg {
     pub x: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<f32>,
+    /// Режим окна: "compact" — виджет, "expanded" — полное окно со списком и графиком.
+    pub mode: String,
+    /// Полное окно: позиция и размер (логические пиксели); None — по центру экрана.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<[f32; 4]>,
+    pub expanded_maximized: bool,
+    /// Полное окно поверх всех окон.
+    pub expanded_on_top: bool,
+    /// Крестик в полном окне прячет его в трей, а не завершает программу.
+    pub close_to_tray: bool,
+    /// Глобальная горячая клавиша показать/спрятать, например "Alt+Shift+C"; пусто — выключена.
+    pub hotkey: String,
 }
 
 impl Default for WindowCfg {
     fn default() -> Self {
-        Self { locked: false, level: "top".into(), ghost: false, ghost_opacity: 25, x: None, y: None }
+        Self {
+            locked: false,
+            level: "top".into(),
+            ghost: false,
+            ghost_opacity: 25,
+            x: None,
+            y: None,
+            mode: "expanded".into(),
+            expanded: None,
+            expanded_maximized: false,
+            expanded_on_top: false,
+            close_to_tray: true,
+            hotkey: "Alt+Shift+C".into(),
+        }
+    }
+}
+
+/// Состояние полного окна: выбранный инструмент, период, режим плашек.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DetailCfg {
+    /// id выбранного инструмента.
+    pub selected: String,
+    /// "1D" | "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "5Y"
+    pub timeframe: String,
+    /// Плашки изменения в списке: "pct" | "abs" | "range".
+    pub badge: String,
+    /// id инструмента, цена которого показывается в подсказке значка трея; пусто — первый в списке.
+    pub tray_ticker: String,
+    /// Ширина списка слева.
+    pub sidebar: f32,
+}
+
+impl Default for DetailCfg {
+    fn default() -> Self {
+        Self { selected: String::new(), timeframe: "1D".into(), badge: "pct".into(), tray_ticker: String::new(), sidebar: 330.0 }
     }
 }
 
@@ -309,6 +356,7 @@ pub struct AppConfig {
     pub layout: Layout,
     pub update: Update,
     pub window: WindowCfg,
+    pub detail: DetailCfg,
 }
 
 impl Default for AppConfig {
@@ -322,6 +370,7 @@ impl Default for AppConfig {
             layout: Layout::default(),
             update: Update::default(),
             window: WindowCfg::default(),
+            detail: DetailCfg::default(),
         }
     }
 }
@@ -369,11 +418,22 @@ impl AppConfig {
 }
 
 /// %APPDATA%\com.quoteswidget.desktop — та же папка, что у прежней версии.
+/// %APPDATA%\widget_currencies — настройки и кэш. При первом запуске версии 3 конфиг
+/// переносится из старой папки `com.quoteswidget.desktop` (сама старая папка не трогается).
 pub fn data_dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let dir = base.join("com.quoteswidget.desktop");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let dir = base.join("widget_currencies");
+        let _ = std::fs::create_dir_all(&dir);
+        let old = base.join("com.quoteswidget.desktop").join("config.json");
+        let new = dir.join("config.json");
+        if !new.exists() && old.exists() {
+            let _ = std::fs::copy(&old, &new);
+        }
+        dir
+    })
+    .clone()
 }
 
 pub fn config_path() -> PathBuf {

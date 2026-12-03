@@ -5,13 +5,13 @@ use crate::config::{config_path, AppConfig, Instrument};
 use crate::fonts::{self, weight_family, WEIGHTS};
 use crate::i18n::{t, tv};
 use crate::platform;
-use crate::quotes::{self, SearchHit, SearchKind};
+use crate::data::{self, SearchHit, SearchKind};
 use crate::theme::{alpha, parse_hex, to_hex, M3, SEED_PRESETS};
 use crate::view::{self, Input};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
     pos2, vec2, Align, Align2, Button, Color32, ComboBox, CornerRadius, FontId, Frame, Layout, Margin, Rect,
-    RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui, ViewportBuilder, ViewportId,
+    RichText, ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -36,6 +36,7 @@ pub struct SettingsUi {
     msg: Option<(String, Instant)>,
     confirm_reset: bool,
     font_query: Option<String>,
+    hotkey_draft: Option<String>,
 }
 
 impl Default for SettingsUi {
@@ -52,6 +53,7 @@ impl Default for SettingsUi {
             msg: None,
             confirm_reset: false,
             font_query: None,
+            hotkey_draft: None,
         }
     }
 }
@@ -244,21 +246,9 @@ const TABS: [(char, &str); 4] = [
     (ic::SETTINGS, "Обновление и система"),
 ];
 
-pub fn show(ctx: &egui::Context, app: &mut App, open: &mut bool) {
-    let (rgba, w, h) = platform::icon_rgba(include_bytes!("../assets/icon.png"));
-    let builder = ViewportBuilder::default()
-        .with_title(t("Настройки виджета котировок"))
-        .with_inner_size([1180.0, 780.0])
-        .with_min_inner_size([760.0, 540.0])
-        .with_icon(egui::IconData { rgba, width: w, height: h });
-    let mut st = app.take_settings();
-    ctx.show_viewport_immediate(ViewportId::from_hash_of("settings"), builder, |ui, _class| {
-        if ui.ctx().input(|i| i.viewport().close_requested()) {
-            *open = false;
-        }
-        window(ui, app, &mut st);
-    });
-    app.put_settings(st);
+/// Настройки экраном внутри полного окна.
+pub fn embedded(ui: &mut Ui, app: &mut App, st: &mut SettingsUi) {
+    window(ui, app, st);
 }
 
 fn window(ui: &mut Ui, app: &mut App, st: &mut SettingsUi) {
@@ -590,8 +580,8 @@ fn run_search(ui: &Ui, st: &mut SettingsUi) {
     let state = st.search.clone();
     let kind = st.kind;
     let ctx = ui.ctx().clone();
-    std::thread::spawn(move || {
-        let r = quotes::search(kind, &q);
+    data::rt().spawn(async move {
+        let r = data::search(kind, &q).await;
         let mut s = state.lock().unwrap();
         if s.id == id {
             s.loading = false;
@@ -1039,6 +1029,28 @@ fn system_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         });
     });
     section(ui, m, ic::WINDOW, "Поведение окна", None, |ui| {
+        row(ui, m, "Режим окна", Some("Полное окно — список и график; компактный — прозрачный виджет на рабочем столе"), |ui| {
+            seg(ui, m, &mut app.cfg.window.mode, &str_items(&[("expanded", "Полное окно"), ("compact", "Компактный виджет")]));
+        });
+        row(ui, m, "Полное окно поверх всех окон", None, |ui| {
+            switch(ui, m, &mut app.cfg.window.expanded_on_top);
+        });
+        row(ui, m, "Сворачивать в трей при закрытии", Some("Крестик прячет окно в трей; выход — из меню значка"), |ui| {
+            switch(ui, m, &mut app.cfg.window.close_to_tray);
+        });
+        row(ui, m, "Горячая клавиша показать / скрыть", Some("Например Alt+Shift+C или Ctrl+Alt+Q; пусто — выключена"), |ui| {
+            let draft = st.hotkey_draft.get_or_insert_with(|| app.cfg.window.hotkey.clone());
+            let r = ui.add(TextEdit::singleline(draft).desired_width(160.0).margin(vec2(8.0, 6.0)));
+            // применяем, когда ввод закончен (Enter или уход фокуса), а не на каждую букву
+            if r.lost_focus() {
+                app.cfg.window.hotkey = draft.trim().to_string();
+                st.hotkey_draft = None;
+            }
+        });
+        if let Some(e) = app.hotkey_error() {
+            ui.label(RichText::new(tv("Горячая клавиша не задана: {e}", &[("e", e)])).size(12.0).color(m.error));
+        }
+        ui.label(RichText::new(t("Настройки компактного виджета")).size(12.5).family(fonts::ui_bold()).color(m.primary));
         row(ui, m, "Уровень окна", None, |ui| {
             seg(ui, m, &mut app.cfg.window.level, &str_items(&[("top", "Поверх всех окон"), ("normal", "Обычное"), ("desktop", "На рабочем столе")]));
         });
