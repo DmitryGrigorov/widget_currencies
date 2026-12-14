@@ -472,9 +472,9 @@ fn watchlist(ui: &mut Ui, app: &mut App, st: &mut ExpandedUi, m: &M3) {
     });
     // строка статуса
     let fr = Rect::from_min_max(pos2(list_rect.left(), list_rect.bottom() - footer_h + 4.0), list_rect.max);
-    let dot = if status.offline { m.error } else if status.failed > 0 { Color32::from_rgb(0xF5, 0x9E, 0x0B) } else { m.up };
+    let dot = if status.offline { Some(m.error) } else if status.failed > 0 { Some(Color32::from_rgb(0xF5, 0x9E, 0x0B)) } else { None };
     let text = if status.offline {
-        t("нет сети — показаны данные из кэша")
+        t("нет сети")
     } else if status.loading {
         t("загрузка…")
     } else if let Some(l) = status.last_run {
@@ -483,8 +483,15 @@ fn watchlist(ui: &mut Ui, app: &mut App, st: &mut ExpandedUi, m: &M3) {
         t("загрузка…")
     };
     let p = ui.painter();
-    p.circle_filled(pos2(fr.left() + 6.0, fr.center().y), 3.5, dot);
-    p.text(pos2(fr.left() + 16.0, fr.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), m.on_surface_variant);
+    // точка только при отклонениях: часть данных устарела или нет сети
+    let tx = match dot {
+        Some(c) => {
+            p.circle_filled(pos2(fr.left() + 6.0, fr.center().y), 3.5, c);
+            fr.left() + 16.0
+        }
+        None => fr.left() + 4.0,
+    };
+    p.text(pos2(tx, fr.center().y), Align2::LEFT_CENTER, text, FontId::proportional(11.5), m.on_surface_variant);
 
     if cycle_badge {
         app.cfg.detail.badge = match app.cfg.detail.badge.as_str() {
@@ -566,7 +573,7 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
     let year = app.charts.get(&inst, Timeframe::Y1, &ctx);
     let day = if tf == Timeframe::D1 { entry.clone() } else { app.charts.get(&inst, Timeframe::D1, &ctx) };
     let loc = app.cfg.display.number_locale.clone();
-    let mixed = inst.source == Source::Cbr && entry.series.as_ref().is_some_and(|s| s.source.contains("MOEX"));
+    let mixed = inst.source == Source::Cbr && entry.series.as_ref().is_some_and(|s| s.source.contains("MOEX") || s.source.starts_with("Мосбиржа"));
     let cur = q.as_ref().map(|q| q.currency.clone()).or(entry.series.as_ref().map(|s| s.currency.clone())).unwrap_or_default();
     let price_ref = q.as_ref().map(|q| q.price).or(entry.series.as_ref().and_then(|s| s.last()));
     let d = fmt::decimals_for(&inst, &app.cfg, price_ref);
@@ -583,7 +590,7 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
         let name = display_name(&inst);
         p.text(pos2(area.left() + tg.size().x + 12.0, y + 8.0), Align2::LEFT_TOP, &name, FontId::proportional(15.0), m.on_surface_variant);
         y += tg.size().y + 2.0;
-        let src_name = entry.series.as_ref().map(|s| s.source.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| t(inst.source.label()));
+        let src_name = entry.series.as_ref().map(|s| t(&s.source)).filter(|s| !s.is_empty()).unwrap_or_else(|| t(inst.source.label()));
         let exch = q.as_ref().and_then(|q| q.exchange.clone()).unwrap_or_else(|| t(inst.source.label()));
         p.text(pos2(area.left(), y), Align2::LEFT_TOP, format!("{exch} · {cur}"), FontId::proportional(12.0), m.on_surface_variant);
         y += 24.0;
@@ -610,6 +617,8 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
             }
             tx += tfw + 4.0;
         }
+        let gesture_hint = t("Выделите отрезок мышью или отметьте две точки — Esc сбрасывает");
+        p.text(pos2(area.right(), y + 14.0), Align2::RIGHT_CENTER, gesture_hint, FontId::proportional(11.5), alpha(m.on_surface_variant, 0.8));
         if entry.loading {
             let sr = Rect::from_min_size(pos2(tx + 8.0, y + 6.0), vec2(16.0, 16.0));
             ui.put(sr, egui::Spinner::new().size(14.0).color(m.on_surface_variant));
@@ -620,13 +629,26 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
         let metrics_h = 150.0;
         let chart_rect = Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), (area.bottom() - metrics_h - 12.0).max(y + 140.0)));
         let mut scrub = None;
-        match &entry.series {
+        let mut range = None;
+        let mut anchor = None;
+        let series_adj: Option<data::Series> = entry.series.clone().map(|mut s| {
+            if tf == Timeframe::D1 && !mixed {
+                if let Some(pc) = q.as_ref().and_then(|q| q.prev_close) {
+                    s.prev_close = Some(pc);
+                }
+            }
+            s
+        });
+        match &series_adj {
             Some(s) if s.points.len() >= 2 => {
                 let anim_key = format!("{}|{}", inst.key(), tf.label());
                 // к биржевой линии не дорисовываем официальный курс ЦБ — получится ложный скачок
                 let last_price = if mixed { None } else { q.as_ref().map(|q| q.price) };
                 let inp = ChartInput { series: s, tf, last_price, format: &fprice, anim_key };
-                scrub = chart::chart(ui, chart_rect, &m, &inp);
+                let out = chart::chart(ui, chart_rect, &m, &inp);
+                scrub = out.hover;
+                range = out.range;
+                anchor = out.anchor;
             }
             _ => {
                 let msg = if entry.loading || entry.series.is_none() && entry.error.is_none() {
@@ -642,24 +664,29 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
             p.text(
                 pos2(chart_rect.right() - 64.0, chart_rect.top() - 6.0),
                 Align2::RIGHT_BOTTOM,
-                t("График — биржевой курс Мосбиржи (CETS)"),
+                t("График — биржевой курс Мосбиржи"),
                 FontId::proportional(11.5),
                 m.on_surface_variant,
             );
         }
         // ── шапка с ценой: обычная или точка под курсором
-        let series = entry.series.clone().unwrap_or_default();
+        let series = series_adj.clone().unwrap_or_default();
         let base = series.baseline(tf).or(q.as_ref().and_then(|q| q.prev_close));
         let last = if mixed { series.last() } else { q.as_ref().map(|q| q.price).or(series.last()) };
         let head_price = if mixed { q.as_ref().map(|q| q.price).or(last) } else { last };
-        let (show_price, sub) = match (scrub, head_price) {
-            (Some((ts, v)), _) => (Some(v), Some(chart::label_scrub(ts, tf))),
-            (None, l) => (l, None),
+        let (show_price, sub) = match (range, scrub, head_price) {
+            (Some((a, b)), _, _) => (Some(b.1), Some(format!("{} → {}", chart::label_scrub(a.0, tf), chart::label_scrub(b.0, tf)))),
+            (None, Some((ts, v)), _) => (Some(v), Some(chart::label_scrub(ts, tf))),
+            (None, None, l) => (l, anchor.map(|a: chart::Scrub| tv("от {t} — отметьте вторую точку", &[("t", &chart::label_scrub(a.0, tf))]))),
         };
         if let Some(pv) = show_price {
             p.text(pos2(area.left(), header_price_y), Align2::LEFT_TOP, fprice(pv), FontId::new(34.0, fonts::weight_family(600)), m.on_surface);
             // изменение за период (для 1D — относительно закрытия прошлого дня)
             let (ch, pct) = match (tf, base, &q) {
+                _ if range.is_some() => {
+                    let (a, b) = range.unwrap();
+                    (b.1 - a.1, data::pct_of(b.1 - a.1, a.1))
+                }
                 (Timeframe::D1, _, Some(qq)) if scrub.is_none() && !mixed => (qq.change, qq.change_pct),
                 (_, _, Some(qq)) if scrub.is_none() && mixed => (qq.change, qq.change_pct),
                 (_, Some(b), _) => (pv - b, data::pct_of(pv - b, b)),
@@ -687,7 +714,7 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
             }
             p.text(pos2(rx, header_price_y + 30.0), Align2::RIGHT_TOP, updated, FontId::proportional(12.0), m.on_surface_variant);
             if qq.stale {
-                p.text(pos2(rx, header_price_y + 48.0), Align2::RIGHT_TOP, t("данные из кэша"), FontId::proportional(12.0), Color32::from_rgb(0xF5, 0x9E, 0x0B));
+                p.text(pos2(rx, header_price_y + 48.0), Align2::RIGHT_TOP, tv("данные на {t}", &[("t", &fmt::clock(qq.fetched_at))]), FontId::proportional(12.0), Color32::from_rgb(0xF5, 0x9E, 0x0B));
             }
         } else if let Some(e) = errors.get(&inst.key()) {
             p.text(pos2(area.right(), header_price_y + 8.0), Align2::RIGHT_TOP, e, FontId::proportional(12.0), m.error);
@@ -710,13 +737,19 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
         });
         let dash = "—".to_string();
         let fopt = |v: Option<f64>| v.map(|x| fmt::price(x, &cur, d, &loc, false)).unwrap_or_else(|| dash.clone());
-        let period_change = match (base, last) {
+        let period_change = match range {
+            Some((a, b)) => format!("{} · {}", fmt::pct(data::pct_of(b.1 - a.1, a.1), &loc), fmt::change(b.1 - a.1, d, &loc)),
+            None => match (base, last) {
             (Some(b), Some(l)) => format!("{} · {}", fmt::pct(data::pct_of(l - b, b), &loc), fmt::change(l - b, d, &loc)),
             _ => dash.clone(),
+            },
         };
-        let pc_color = match (base, last) {
+        let pc_color = match range {
+            Some((a, b)) => m.trend(b.1 - a.1),
+            None => match (base, last) {
             (Some(b), Some(l)) => m.trend(l - b),
             _ => m.on_surface,
+            },
         };
         let cells: [(String, String, Color32); 6] = [
             (t("Открытие"), fopt(open), m.on_surface),
@@ -729,7 +762,7 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
                 Some((a, b)) => format!("{} – {}", fmt::number(a, d, &loc), fmt::number(b, d, &loc)),
                 None => dash.clone(),
             }, m.on_surface),
-            (tv("Изменение {p}", &[("p", tf.label())]), period_change, pc_color),
+            (if range.is_some() { t("Изменение за отрезок") } else { tv("Изменение {p}", &[("p", tf.label())]) }, period_change, pc_color),
             (t("Валюта · источник"), format!("{cur} · {src_name}"), m.on_surface),
         ];
         let cw = (grid.width() - 2.0 * 10.0) / 3.0;
@@ -737,19 +770,19 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
         for (i, (label, value, col)) in cells.iter().enumerate() {
             let (cx, cy) = ((i % 3) as f32, (i / 3) as f32);
             let r = Rect::from_min_size(pos2(grid.left() + cx * (cw + 10.0), grid.top() + cy * (ch + 10.0)), vec2(cw, ch));
-            p.rect_filled(r, CornerRadius::same(14), alpha(m.surface_container_high, 0.85));
-            p.text(r.min + vec2(14.0, 12.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), m.on_surface_variant);
+            p.hline(r.x_range(), r.top(), Stroke::new(1.0, alpha(m.outline_variant, 0.55)));
+            p.text(r.min + vec2(0.0, 12.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), m.on_surface_variant);
             let vg = p.layout_no_wrap(value.clone(), FontId::new(15.5, fonts::weight_family(600)), *col);
-            let vg = if vg.size().x > r.width() - 24.0 {
+            let vg = if vg.size().x > r.width() - 8.0 {
                 p.layout_no_wrap(value.clone(), FontId::new(13.0, fonts::weight_family(600)), *col)
             } else {
                 vg
             };
-            p.galley(r.min + vec2(14.0, 32.0), vg, *col);
+            p.galley(r.min + vec2(0.0, 32.0), vg, *col);
             // шкала 52W: где текущая цена между годовым минимумом и максимумом
             if i == 3 {
                 if let (Some((lo, hi)), Some(px)) = (w52, last) {
-                    let bar = Rect::from_min_size(pos2(r.left() + 14.0, r.bottom() - 16.0), vec2(r.width() - 28.0, 4.0));
+                    let bar = Rect::from_min_size(pos2(r.left(), r.bottom() - 16.0), vec2(r.width() - 12.0, 4.0));
                     p.rect_filled(bar, CornerRadius::same(2), alpha(m.on_surface_variant, 0.25));
                     let k = if hi > lo { ((px - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 } else { 0.5 };
                     let fill = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * k, bar.bottom()));

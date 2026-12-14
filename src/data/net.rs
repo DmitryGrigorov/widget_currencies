@@ -91,7 +91,7 @@ pub async fn get_text(url: &str, retries: u32) -> Result<String, NetError> {
             if *until > Instant::now() {
                 let secs = (*until - Instant::now()).as_secs() + 1;
                 return Err(NetError {
-                    msg: tv("{h}: пауза после ошибок ({s} с)", &[("h", &host), ("s", &secs.to_string())]),
+                    msg: tv("источник временно недоступен, повтор через {s} с", &[("s", &secs.to_string())]),
                     retryable: false,
                     transport: false,
                 });

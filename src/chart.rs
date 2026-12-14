@@ -11,6 +11,26 @@ use egui::{pos2, vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense,
 /// Точка под курсором: время, цена.
 pub type Scrub = (i64, f64);
 
+/// Что произошло на графике в этом кадре.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChartOut {
+    /// Точка под курсором.
+    pub hover: Option<Scrub>,
+    /// Выбранный отрезок (по времени: раньше → позже), если отмечены обе точки.
+    pub range: Option<(Scrub, Scrub)>,
+    /// Отмечена только первая точка — ждём вторую.
+    pub anchor: Option<Scrub>,
+}
+
+/// Выделение на графике: время точек A и B. Живёт в памяти egui, сбрасывается при смене ряда.
+#[derive(Clone, Default)]
+struct Selection {
+    key: String,
+    a: Option<i64>,
+    b: Option<i64>,
+    dragging: bool,
+}
+
 pub struct ChartInput<'a> {
     pub series: &'a Series,
     pub tf: Timeframe,
@@ -77,8 +97,9 @@ fn smooth(pts: &[Pos2]) -> Vec<Pos2> {
     out
 }
 
-/// Рисует график в `rect`. Возвращает точку под курсором, если он над графиком.
-pub fn chart(ui: &mut Ui, rect: Rect, m: &M3, inp: &ChartInput) -> Option<Scrub> {
+/// Рисует график в `rect`. Отрезок выбирается протяжкой мышью или двумя кликами
+/// (третий клик начинает заново, Esc — сброс).
+pub fn chart(ui: &mut Ui, rect: Rect, m: &M3, inp: &ChartInput) -> ChartOut {
     let painter = ui.painter_at(rect);
     let mut pts_data: Vec<(i64, f64)> = inp.series.points.clone();
     if let (Some(lp), Some(last)) = (inp.last_price, pts_data.last().copied()) {
@@ -91,7 +112,7 @@ pub fn chart(ui: &mut Ui, rect: Rect, m: &M3, inp: &ChartInput) -> Option<Scrub>
         }
     }
     if pts_data.len() < 2 {
-        return None;
+        return ChartOut::default();
     }
     let baseline = inp.series.baseline(inp.tf).unwrap_or(pts_data[0].1);
     let last = pts_data.last().unwrap().1;
@@ -183,51 +204,134 @@ pub fn chart(ui: &mut Ui, rect: Rect, m: &M3, inp: &ChartInput) -> Option<Scrub>
         painter.add(Shape::line(shown.clone(), PathStroke::new(2.0, color)));
     }
 
-    // перекрестие под курсором
-    let resp = ui.interact(plot, ui.scope_id().with("chart-hover"), Sense::hover());
-    let hover = resp.hover_pos().filter(|p| plot.contains(*p));
-    match hover {
-        Some(p) => {
-            let ts = t0 + (((p.x - plot.left()) / plot.width()) as f64 * (t1 - t0) as f64) as i64;
-            let idx = match pts_data.binary_search_by_key(&ts, |q| q.0) {
-                Ok(i) => i,
-                Err(i) => {
-                    if i == 0 {
-                        0
-                    } else if i >= pts_data.len() {
-                        pts_data.len() - 1
-                    } else if ts - pts_data[i - 1].0 < pts_data[i].0 - ts {
-                        i - 1
-                    } else {
-                        i
-                    }
-                }
-            };
-            let (pts, pv) = pts_data[idx];
-            let x = tx(pts);
-            let y = ty(pv);
-            painter.vline(x, plot.top()..=plot.bottom(), Stroke::new(1.0, alpha(m.on_surface, 0.45)));
-            let c = if pv >= baseline { m.up } else { m.down };
-            painter.circle_filled(pos2(x, y), 6.0, m.surface);
-            painter.circle_filled(pos2(x, y), 4.0, c);
-            // подпись даты над перекрестием
-            let text = label_scrub(pts, inp.tf);
-            let g = painter.layout_no_wrap(text, FontId::proportional(11.5), m.inverse_on_surface);
-            let w = g.size().x + 14.0;
-            let lx = (x - w / 2.0).clamp(rect.left(), plot.right() - w);
-            let pill = Rect::from_min_size(pos2(lx, rect.top()), vec2(w, g.size().y + 6.0));
-            painter.rect_filled(pill, CornerRadius::same(8), alpha(m.inverse_surface, 0.92));
-            painter.galley(pill.min + vec2(7.0, 3.0), g, m.inverse_on_surface);
-            Some((pts, pv))
-        }
-        None => {
-            // точка на конце линии
-            if ease >= 1.0 {
-                if let Some(lp) = raw.last() {
-                    painter.circle_filled(*lp, 3.5, color);
-                }
+    // ближайшая точка ряда к моменту времени
+    let nearest = |ts: i64| -> (i64, f64) {
+        let i = match pts_data.binary_search_by_key(&ts, |q| q.0) {
+            Ok(i) => i,
+            Err(i) if i == 0 => 0,
+            Err(i) if i >= pts_data.len() => pts_data.len() - 1,
+            Err(i) => {
+                if ts - pts_data[i - 1].0 < pts_data[i].0 - ts { i - 1 } else { i }
             }
-            None
+        };
+        pts_data[i]
+    };
+    let ts_at = |x: f32| t0 + ((((x - plot.left()) / plot.width()).clamp(0.0, 1.0)) as f64 * (t1 - t0) as f64) as i64;
+
+    // выделение отрезка: протяжка или два клика
+    let sel_id = ui.scope_id().with("chart-selection");
+    let mut sel: Selection = ui.ctx().data(|d| d.get_temp(sel_id)).unwrap_or_default();
+    if sel.key != inp.anim_key {
+        sel = Selection { key: inp.anim_key.clone(), ..Default::default() };
+    }
+    let resp = ui.interact(plot, ui.scope_id().with("chart-hover"), Sense::click_and_drag());
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        sel.a = None;
+        sel.b = None;
+    }
+    if resp.drag_started() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            sel.a = Some(nearest(ts_at(p.x)).0);
+            sel.b = None;
+            sel.dragging = true;
         }
     }
+    if sel.dragging {
+        if let Some(p) = resp.interact_pointer_pos().or(resp.hover_pos()) {
+            sel.b = Some(nearest(ts_at(p.x)).0);
+        }
+        if resp.drag_stopped() {
+            sel.dragging = false;
+            if sel.a == sel.b {
+                sel.b = None; // протянули на месте — считаем это первой точкой
+            }
+        }
+    } else if resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            let ts = nearest(ts_at(p.x)).0;
+            match (sel.a, sel.b) {
+                (Some(a), None) if a != ts => sel.b = Some(ts),
+                _ => {
+                    sel.a = Some(ts);
+                    sel.b = None;
+                }
+            }
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(sel_id, sel.clone()));
+
+    let point = |ts: i64| nearest(ts);
+    let range = match (sel.a, sel.b) {
+        (Some(a), Some(b)) if a != b => {
+            let (pa, pb) = (point(a.min(b)), point(a.max(b)));
+            Some((pa, pb))
+        }
+        _ => None,
+    };
+    let anchor = if range.is_none() { sel.a.map(point) } else { None };
+
+    let pill = |painter: &egui::Painter, x: f32, text: String| {
+        let g = painter.layout_no_wrap(text, FontId::proportional(11.5), m.inverse_on_surface);
+        let w = g.size().x + 14.0;
+        let lx = (x - w / 2.0).clamp(rect.left(), plot.right() - w);
+        let r = Rect::from_min_size(pos2(lx, rect.top()), vec2(w, g.size().y + 6.0));
+        painter.rect_filled(r, CornerRadius::same(8), alpha(m.inverse_surface, 0.92));
+        painter.galley(r.min + vec2(7.0, 3.0), g, m.inverse_on_surface);
+        r
+    };
+    let marker = |painter: &egui::Painter, p: (i64, f64), c: Color32| {
+        let (x, y) = (tx(p.0), ty(p.1));
+        painter.vline(x, plot.top()..=plot.bottom(), Stroke::new(1.0, alpha(m.on_surface, 0.55)));
+        painter.circle_filled(pos2(x, y), 6.0, m.surface);
+        painter.circle_filled(pos2(x, y), 4.0, c);
+    };
+
+    // подсветка выбранного отрезка
+    if let Some((pa, pb)) = range {
+        let c = if pb.1 >= pa.1 { m.up } else { m.down };
+        let band = Rect::from_x_y_ranges(tx(pa.0)..=tx(pb.0), plot.y_range());
+        painter.rect_filled(band, CornerRadius::ZERO, alpha(c, 0.10));
+        marker(&painter, pa, c);
+        marker(&painter, pb, c);
+        let text = format!("{} → {}", label_scrub(pa.0, inp.tf), label_scrub(pb.0, inp.tf));
+        pill(&painter, (tx(pa.0) + tx(pb.0)) / 2.0, text);
+    } else if let Some(pa) = anchor {
+        marker(&painter, pa, if pa.1 >= baseline { m.up } else { m.down });
+    }
+
+    // перекрестие под курсором
+    let hover = resp.hover_pos().filter(|p| plot.contains(*p)).map(|p| point(ts_at(p.x)));
+    if let Some(h) = hover {
+        if range.is_none() || sel.dragging {
+            let c = if h.1 >= baseline { m.up } else { m.down };
+            if !sel.dragging {
+                marker(&painter, h, c);
+                if anchor.is_none() {
+                    pill(&painter, tx(h.0), label_scrub(h.0, inp.tf));
+                }
+            }
+        }
+        if anchor.is_some() || range.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+    }
+    if hover.is_none() && range.is_none() && anchor.is_none() && ease >= 1.0 {
+        // точка на конце линии
+        if let Some(lp) = raw.last() {
+            painter.circle_filled(*lp, 3.5, color);
+        }
+    }
+    // пока выбрана только первая точка — показываем отрезок от неё до курсора
+    let live = match (anchor, hover) {
+        (Some(a), Some(h)) if a.0 != h.0 => Some(if a.0 < h.0 { (a, h) } else { (h, a) }),
+        _ => None,
+    };
+    if let Some((pa, pb)) = live {
+        let c = if pb.1 >= pa.1 { m.up } else { m.down };
+        let band = Rect::from_x_y_ranges(tx(pa.0)..=tx(pb.0), plot.y_range());
+        painter.rect_filled(band, CornerRadius::ZERO, alpha(c, 0.07));
+        marker(&painter, pb, c);
+        pill(&painter, (tx(pa.0) + tx(pb.0)) / 2.0, format!("{} → {}", label_scrub(pa.0, inp.tf), label_scrub(pb.0, inp.tf)));
+    }
+    ChartOut { hover, range: range.or(live), anchor: if live.is_some() { None } else { anchor } }
 }

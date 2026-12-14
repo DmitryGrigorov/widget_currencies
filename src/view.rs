@@ -156,7 +156,7 @@ fn name_cell(c: &Ctx, r: &RowData, compact: bool) -> Cell {
 }
 
 fn t_stale() -> String {
-    t(" · кэш")
+    t(" · устарело")
 }
 
 fn ellipsize(s: &str, max: usize) -> String {
@@ -611,7 +611,7 @@ fn footer(c: &Ctx, rows: &[RowData], status: &Status, out: &mut Vec<Shape>, orig
     let dot = if status.offline { m.error } else if status.failed > 0 { Color32::from_rgb(0xF5, 0x9E, 0x0B) } else { m.up };
     let last_quote = rows.iter().filter_map(|r| r.q.map(|q| q.fetched_at)).max().unwrap_or(0);
     let text = if status.offline && last_quote > 0 {
-        tv("кэш от {t}", &[("t", &fmt::clock(last_quote))])
+        tv("данные на {t}", &[("t", &fmt::clock(last_quote))])
     } else if status.offline {
         t("нет сети")
     } else if let Some(l) = status.last_run {
@@ -619,21 +619,26 @@ fn footer(c: &Ctx, rows: &[RowData], status: &Status, out: &mut Vec<Shape>, orig
     } else {
         t("загрузка…")
     };
-    let mut items: Vec<(String, Color32, f32)> = vec![(text, dot, 3.5)];
+    // точка у времени — только при отклонениях (часть данных устарела или нет сети)
+    let normal = !status.offline && status.failed == 0;
+    let mut items: Vec<(String, Color32, f32)> = vec![(text, dot, if normal { 0.0 } else { 3.5 })];
     items.extend(market_badges(rows, m).into_iter().map(|(l, c)| (l, c, 2.5)));
     // поток слева направо с переносом, как flex-wrap
     let (mut x, mut y, mut line_h, mut used_w) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     for (label, col, r) in items {
         let g = c.galley(label, 10.5, 400);
-        let w = r * 2.0 + 5.0 + g.size().x;
+        let off = if r > 0.0 { r * 2.0 + 5.0 } else { 0.0 };
+        let w = off + g.size().x;
         if x > 0.0 && x + w > max_w {
             x = 0.0;
             y += line_h + 2.0;
         }
         let h = g.size().y;
         let p = origin + vec2(x, y);
-        out.push(Shape::circle_filled(p + vec2(r, h / 2.0), r, c.col(col)));
-        c.text(out, p + vec2(r * 2.0 + 5.0, 0.0), &g, m.on_surface_variant);
+        if r > 0.0 {
+            out.push(Shape::circle_filled(p + vec2(r, h / 2.0), r, c.col(col)));
+        }
+        c.text(out, p + vec2(off, 0.0), &g, m.on_surface_variant);
         x += w + 10.0;
         used_w = used_w.max(x - 10.0);
         line_h = line_h.max(h);

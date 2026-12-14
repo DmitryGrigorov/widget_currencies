@@ -11,6 +11,8 @@ one ~8.5 MB `.exe` without an installer.
 
 ![Scrubbing the chart shows the price and date under the cursor](docs/screenshots/expanded-scrub-en.png)
 
+![Selecting a range shows the change between two points](docs/screenshots/expanded-range-en.png)
+
 ### Compact widget mode
 
 <p align="center">
@@ -41,6 +43,8 @@ one ~8.5 MB `.exe` without an installer.
 - **Interactive chart:** a smooth line with a gradient fill, a dashed baseline (previous close for 1D, period start
   otherwise), green or red depending on where the price ends. Hover to scrub: a crosshair and marker follow the
   cursor, and the header shows the exact price and date of that point.
+- **Change between two points:** drag across the chart or click two points to see the change between them — in points,
+  percent and the dates of both ends. Esc or switching the ticker or timeframe clears the selection.
 - **Windows integration:** Mica / Acrylic / Blur glass, rounded corners, resize from the edges, “Always on top”,
   close to tray, a global hotkey (**Alt+Shift+C** by default) to show or hide the window, start with Windows
   (`HKCU\…\Run`). The tray menu toggles visibility, mode and “always on top”; its tooltip shows the main ticker’s price.
@@ -63,7 +67,7 @@ Settings from version 2 are picked up automatically.
 Windows 10/11 x64 is required. The binary is not code-signed, so SmartScreen may warn:
 click **More info → Run anyway**.
 
-## Resource use (v3.0.0, 14 tickers, Windows 11)
+## Resource use (v3.1.0, 14 tickers, Windows 11)
 
 | Mode | RAM (working set) | CPU idle | Dedicated VRAM |
 | --- | --- | --- | --- |
@@ -104,7 +108,7 @@ src/
 ├─ main.rs          single instance, transparent root window, eframe start
 ├─ app.rs           window modes, title bar actions, tray and hotkey actions, pause when hidden
 ├─ expanded.rs      full window: title bar, resize edges, watchlist with search and drag-and-drop, detail panel
-├─ chart.rs         interactive chart: smooth curve, gradient fill, baseline, axes, crosshair scrubbing
+├─ chart.rs         interactive chart: smooth curve, gradient fill, baseline, axes, scrubbing, range selection
 ├─ view.rs          compact widget scene: list / table / ticker / grid
 ├─ settings.rs      settings screen with Live Preview
 ├─ theme.rs         Material You tokens from the seed color, egui style

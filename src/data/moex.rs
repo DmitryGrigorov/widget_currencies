@@ -123,7 +123,7 @@ pub async fn fx_history(code: &str, tf: Timeframe) -> Result<Series, String> {
         other => format!("{other}RUB_TOM"),
     };
     let path = format!("engines/currency/markets/selt/boards/CETS/securities/{secid}");
-    to_series(candles(&path, tf).await?, tf, "RUB", "MOEX CETS")
+    to_series(candles(&path, tf).await?, tf, "RUB", "Мосбиржа, валютный рынок")
 }
 
 fn sec_path(i: &Instrument) -> String {
@@ -213,7 +213,7 @@ impl MarketDataProvider for Moex {
                         prev_close: prev,
                         day_low: num(md.get("LOW")),
                         day_high: num(md.get("HIGH")),
-                        exchange: Some(if is_index { "MOEX · SNDX".into() } else { format!("MOEX · {board}") }),
+                        exchange: Some(if is_index { t("Мосбиржа · индекс") } else { t("Мосбиржа") }),
                         ..Default::default()
                     },
                 );
@@ -246,7 +246,7 @@ impl MarketDataProvider for Moex {
     }
 
     async fn history(&self, inst: &Instrument, tf: Timeframe) -> Result<Series, String> {
-        to_series(candles(&sec_path(inst), tf).await?, tf, "RUB", "MOEX ISS")
+        to_series(candles(&sec_path(inst), tf).await?, tf, "RUB", "Мосбиржа")
     }
 
     async fn search(&self, q: &str) -> Result<Vec<SearchHit>, String> {
@@ -279,7 +279,7 @@ impl MarketDataProvider for Moex {
             inst.board = Some(board.into());
             hits.push(SearchHit {
                 label: secid,
-                sub: format!("{short} · {}", if is_index { t("индекс") } else { board.to_string() }),
+                sub: if is_index { format!("{short} · {}", t("индекс")) } else { short.to_string() },
                 instrument: inst,
             });
         }

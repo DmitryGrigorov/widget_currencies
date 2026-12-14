@@ -1,7 +1,7 @@
 //! Окно настроек: 4 вкладки в стиле Material You и Live Preview — та же сцена, что рисует
 //! виджет, уменьшенная до ширины панели.
 use crate::app::App;
-use crate::config::{config_path, AppConfig, Instrument};
+use crate::config::{AppConfig, Instrument};
 use crate::fonts::{self, weight_family, WEIGHTS};
 use crate::i18n::{t, tv};
 use crate::platform;
@@ -72,7 +72,6 @@ impl SettingsUi {
 
 /// Значки Segoe Fluent Icons / MDL2 Assets.
 mod ic {
-    pub const CHART: char = '\u{E9D2}';
     pub const MONEY: char = '\u{E8C7}';
     pub const PALETTE: char = '\u{E790}';
     pub const FONT: char = '\u{E8D2}';
@@ -103,31 +102,28 @@ fn bold(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text.into()).size(size).family(fonts::ui_bold())
 }
 
-/// Карточка-секция M3: surface-container-low, скругление 16, заголовок со значком.
+/// Секция настроек: заголовок со значком, содержимое и тонкий разделитель — без рамок и заливки.
 fn section(ui: &mut Ui, m: &M3, glyph: char, title: &str, subtitle: Option<&str>, add: impl FnOnce(&mut Ui)) {
-    Frame::new()
-        .fill(m.surface_container_low)
-        .stroke(Stroke::new(1.0, m.outline_variant))
-        .corner_radius(CornerRadius::same(16))
-        .inner_margin(Margin::same(18))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                icon(ui, glyph, 20.0, m.primary);
-                ui.add_space(4.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(bold(t(title), 16.0));
-                    if let Some(s) = subtitle {
-                        ui.label(RichText::new(t(s)).color(m.on_surface_variant));
-                    }
-                });
-            });
-            ui.add_space(10.0);
-            ui.spacing_mut().item_spacing.y = 12.0;
-            add(ui);
+    ui.horizontal(|ui| {
+        icon(ui, glyph, 18.0, m.primary);
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(bold(t(title), 16.0));
+            if let Some(s) = subtitle {
+                ui.label(RichText::new(t(s)).color(m.on_surface_variant));
+            }
         });
-    ui.add_space(14.0);
+    });
+    ui.add_space(10.0);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        add(ui);
+    });
+    ui.add_space(20.0);
+    let r = ui.available_rect_before_wrap();
+    ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, alpha(m.outline_variant, 0.6)));
+    ui.add_space(20.0);
 }
 
 /// Строка настройки: подпись и пояснение слева, контрол справа.
@@ -257,26 +253,6 @@ fn window(ui: &mut Ui, app: &mut App, st: &mut SettingsUi) {
         ui.set_min_size(ui.available_size());
         // шапка
         egui::Panel::top("hdr").frame(Frame::new().fill(m.surface).inner_margin(Margin { left: 24, right: 24, top: 18, bottom: 6 })).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
-                ui.painter().rect_filled(r, CornerRadius::same(14), m.primary_container);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, ic::CHART, FontId::new(22.0, fonts::icons()), m.on_primary_container);
-                ui.add_space(6.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(bold(t("Виджет котировок"), 20.0));
-                    ui.label(RichText::new(t("Изменения применяются сразу и автоматически сохраняются в config.json")).color(m.on_surface_variant));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let mut lang = app.cfg.display.language.clone();
-                    if seg(ui, &m, &mut lang, &[("ru".into(), "RU".into()), ("en".into(), "EN".into())]) {
-                        app.cfg.display.number_locale = lang.clone();
-                        app.cfg.display.language = lang;
-                        crate::i18n::set_lang(&app.cfg.display.language);
-                    }
-                });
-            });
-            ui.add_space(8.0);
             // вкладки
             ui.horizontal(|ui| {
                 for (i, (g, label)) in TABS.iter().enumerate() {
@@ -305,6 +281,14 @@ fn window(ui: &mut Ui, app: &mut App, st: &mut SettingsUi) {
                         st.tab = i;
                     }
                 }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut lang = app.cfg.display.language.clone();
+                    if seg(ui, &m, &mut lang, &[("ru".into(), "RU".into()), ("en".into(), "EN".into())]) {
+                        app.cfg.display.number_locale = lang.clone();
+                        app.cfg.display.language = lang;
+                        crate::i18n::set_lang(&app.cfg.display.language);
+                    }
+                });
             });
         });
         let sep = ui.max_rect();
@@ -448,7 +432,7 @@ fn preview(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        ui.label(bold("Live Preview", 14.0));
+        ui.label(bold(t("Предпросмотр"), 14.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(16.0);
             ui.spacing_mut().button_padding = vec2(8.0, 2.0);
@@ -610,7 +594,7 @@ fn instruments_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         SearchKind::Us => "Apple, NVDA, SPY, ^GSPC…".to_string(),
         SearchKind::Crypto => "bitcoin, TON, solana…".to_string(),
     };
-    section(ui, m, ic::ADD, "Добавить инструмент", Some("Валютные пары ЦБ РФ, акции Мосбиржи в ₽, рынок США в $ и криптовалюты"), |ui| {
+    section(ui, m, ic::ADD, "Добавить инструмент", None, |ui| {
         if seg(ui, m, &mut st.kind, &kinds) {
             st.query.clear();
             st.edited = Some(Instant::now());
@@ -688,7 +672,7 @@ fn instruments_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
 
     let n = app.cfg.instruments.len();
     let title = tv("Мои инструменты · {n}", &[("n", &n.to_string())]);
-    section(ui, m, ic::LIST, &title, Some("Перетаскивайте за ручку или стрелками; своё имя показывается в виджете вместо названия"), |ui| {
+    section(ui, m, ic::LIST, &title, Some("Своё имя показывается вместо названия"), |ui| {
         if n == 0 {
             caption(ui, m, "Список пуст — добавьте тикеры выше.");
         }
@@ -696,7 +680,11 @@ fn instruments_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         ui.spacing_mut().item_spacing.y = 6.0;
         for idx in 0..n {
             let inst = &mut app.cfg.instruments[idx];
-            Frame::new().fill(m.surface_container).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+            if idx > 0 {
+                let r = ui.available_rect_before_wrap();
+                ui.painter().hline(r.x_range(), r.top() - 3.0, Stroke::new(1.0, alpha(m.outline_variant, 0.45)));
+            }
+            Frame::new().inner_margin(Margin::symmetric(2, 4)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(170.0);
@@ -764,7 +752,7 @@ fn instruments_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         row(ui, m, "Знаков после запятой: акции", Some("Для инструментов с точностью «Авто»"), |ui| dec(ui, &mut d.decimals_stock, "ds"));
         row(ui, m, "Знаков после запятой: валюты", None, |ui| dec(ui, &mut d.decimals_fx, "dfx"));
         row(ui, m, "Знаков после запятой: криптовалюты", Some("Цены меньше 1 автоматически получают 4 знака"), |ui| dec(ui, &mut d.decimals_crypto, "dc"));
-        row(ui, m, "Мини-график (Sparkline)", Some("Тонкая линия тренда рядом с ценой; пунктир — закрытие прошлого дня"), |ui| {
+        row(ui, m, "Мини-график", Some("Тонкая линия тренда рядом с ценой; пунктир — закрытие прошлого дня"), |ui| {
             switch(ui, m, &mut d.show_sparkline);
         });
         row(ui, m, "Период графика", Some("Для курсов ЦБ всегда ~12 последних официальных курсов"), |ui| {
@@ -821,7 +809,7 @@ fn theme_tab(ui: &mut Ui, app: &mut App, m: &M3) {
         seg(ui, m, &mut a.mode, &str_items(&[("light", "Светлая"), ("dark", "Тёмная"), ("system", "Системная")]));
         caption(ui, m, "«Системная» следует за темой приложений Windows (Параметры → Персонализация → Цвета).");
     });
-    section(ui, m, ic::PALETTE, "Dynamic Color", Some("Из одного исходного цвета строится вся тональная палитра Material You"), |ui| {
+    section(ui, m, ic::PALETTE, "Цвет оформления", None, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             for (name, color) in SEED_PRESETS {
@@ -843,34 +831,9 @@ fn theme_tab(ui: &mut Ui, app: &mut App, m: &M3) {
             ui.add_space(8.0);
             color_input(ui, "Свой цвет", &mut a.seed);
         });
-        caption(ui, m, "Тональная палитра primary (0 → 100)");
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-        let w = r.width() / m.tones.len() as f32;
-        for (i, c) in m.tones.iter().enumerate() {
-            let cr = CornerRadius {
-                nw: if i == 0 { 8 } else { 0 },
-                sw: if i == 0 { 8 } else { 0 },
-                ne: if i == m.tones.len() - 1 { 8 } else { 0 },
-                se: if i == m.tones.len() - 1 { 8 } else { 0 },
-            };
-            ui.painter().rect_filled(Rect::from_min_size(pos2(r.left() + w * i as f32, r.top()), vec2(w + 0.5, r.height())), cr, *c);
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (n, bg, fg) in [
-                ("Primary", m.primary, m.on_primary),
-                ("Primary container", m.primary_container, m.on_primary_container),
-                ("Secondary container", m.secondary_container, m.on_secondary_container),
-                ("Surface container", m.surface_container, m.on_surface),
-                ("Surface highest", m.surface_container_highest, m.on_surface),
-            ] {
-                Frame::new().fill(bg).stroke(Stroke::new(1.0, m.outline_variant)).corner_radius(CornerRadius::same(8)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                    ui.label(RichText::new(n).size(12.0).color(fg));
-                });
-            }
-        });
     });
     section(ui, m, ic::TREND, "Цвета роста и падения", None, |ui| {
-        seg(ui, m, &mut a.trend, &str_items(&[("classic", "Классика"), ("pastel", "Пастель Material You"), ("mono", "Монохром"), ("custom", "Свои цвета")]));
+        seg(ui, m, &mut a.trend, &str_items(&[("classic", "Классика"), ("pastel", "Пастельные"), ("mono", "Монохром"), ("custom", "Свои цвета")]));
         if a.trend == "custom" {
             ui.horizontal(|ui| {
                 color_input(ui, "Рост", &mut a.up_color);
@@ -890,7 +853,7 @@ fn theme_tab(ui: &mut Ui, app: &mut App, m: &M3) {
         slider_u32(ui, m, "Непрозрачность фона карточки", None, &mut a.bg_opacity, 0.0..=100.0, "%");
         slider_u32(ui, m, "Непрозрачность текста", None, &mut a.text_opacity, 20.0..=100.0, "%");
         slider_u32(ui, m, "Тень под текстом", Some("Читаемость на любых обоях при прозрачном фоне"), &mut a.text_shadow, 0.0..=100.0, "%");
-        row(ui, m, "Стекло Windows (матовая подложка)", Some("Нативный эффект DWM: размывает рабочий стол под виджетом. Mica — только Windows 11"), |ui| {
+        row(ui, m, "Стекло Windows (матовая подложка)", Some("Размывает рабочий стол под виджетом. Mica — только Windows 11"), |ui| {
             let items = [("none", t("Нет")), ("acrylic", "Acrylic".into()), ("blur", "Blur (Win 10)".into()), ("mica", "Mica (Win 11)".into())];
             let cur = items.iter().find(|(v, _)| *v == a.glass).map(|(_, l)| l.clone()).unwrap_or_default();
             ComboBox::from_id_salt("glass").width(170.0).selected_text(cur).show_ui(ui, |ui| {
@@ -899,10 +862,9 @@ fn theme_tab(ui: &mut Ui, app: &mut App, m: &M3) {
                 }
             });
         });
-        row(ui, m, "Тень карточки (elevation)", None, |ui| {
+        row(ui, m, "Тень карточки", None, |ui| {
             switch(ui, m, &mut a.card_shadow);
         });
-        caption(ui, m, "Без стекла Windows карточка рисуется с полупрозрачным фоном; размытие подложки даёт только «Стекло Windows».");
     });
 }
 
@@ -977,9 +939,9 @@ fn layout_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         row(ui, m, "Группировка", Some("«Валюты», «Акции РФ (₽)», «Акции США ($)», «Крипто»"), |ui| {
             seg(ui, m, &mut l.grouping, &str_items(&[("none", "Без групп"), ("blocks", "Блоки"), ("tabs", "Вкладки")]));
         });
-        slider_row(ui, m, "Внутренние отступы (padding)", None, &mut l.padding, 0.0..=32.0, 1.0, " px");
-        slider_row(ui, m, "Расстояние между элементами (gap)", None, &mut l.gap, 0.0..=24.0, 1.0, " px");
-        slider_row(ui, m, "Скругление углов (border-radius)", None, &mut l.radius, 0.0..=40.0, 1.0, " px");
+        slider_row(ui, m, "Внутренние отступы", None, &mut l.padding, 0.0..=32.0, 1.0, " px");
+        slider_row(ui, m, "Расстояние между строками", None, &mut l.gap, 0.0..=24.0, 1.0, " px");
+        slider_row(ui, m, "Скругление углов", None, &mut l.radius, 0.0..=40.0, 1.0, " px");
         if l.mode == "grid" {
             slider_u32(ui, m, "Колонок в сетке", None, &mut l.columns, 1.0..=6.0, "");
         }
@@ -1013,11 +975,10 @@ fn system_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         row(ui, m, "Экономия трафика в неторговое время", Some("Когда биржа закрыта, её тикеры опрашиваются не чаще раза в 30 минут"), |ui| {
             switch(ui, m, &mut app.cfg.update.save_traffic);
         });
-        caption(ui, m, "Мосбиржа без подписки отдаёт данные с задержкой ~15 мин; CoinGecko кэшируется минимум на минуту из-за лимитов бесплатного API.");
-        caption(ui, m, "Сертификат Мосбиржи: установите Russian Trusted Root CA в Windows, чтобы запросы шли по HTTPS; иначе используется HTTP.");
+        caption(ui, m, "Мосбиржа без подписки показывает котировки с задержкой ~15 минут.");
     });
     section(ui, m, ic::POWER, "Система", None, |ui| {
-        row(ui, m, "Автозапуск при входе в Windows", Some("Запись в HKCU\\…\\CurrentVersion\\Run; старт тихо, без консоли, сразу в трей"), |ui| {
+        row(ui, m, "Автозапуск при входе в Windows", Some("Запускается свёрнутым в трей при входе в Windows"), |ui| {
             let mut on = platform::autostart_enabled();
             if switch(ui, m, &mut on).changed() {
                 match platform::set_autostart(on) {
@@ -1029,7 +990,7 @@ fn system_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
         });
     });
     section(ui, m, ic::WINDOW, "Поведение окна", None, |ui| {
-        row(ui, m, "Режим окна", Some("Полное окно — список и график; компактный — прозрачный виджет на рабочем столе"), |ui| {
+        row(ui, m, "Режим окна", None, |ui| {
             seg(ui, m, &mut app.cfg.window.mode, &str_items(&[("expanded", "Полное окно"), ("compact", "Компактный виджет")]));
         });
         row(ui, m, "Полное окно поверх всех окон", None, |ui| {
@@ -1072,12 +1033,10 @@ fn system_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
             slider_u32(ui, m, "Прозрачность при наведении", None, &mut app.cfg.window.ghost_opacity, 5.0..=90.0, "%");
         }
     });
-    let path = config_path();
-    let sub = tv("Автосохранение: {p}", &[("p", &path.display().to_string())]);
-    section(ui, m, ic::SAVE, "Настройки и список тикеров", Some(&sub), |ui| {
+    section(ui, m, ic::SAVE, "Настройки и список тикеров", None, |ui| {
         ui.horizontal_wrapped(|ui| {
             if ui.add(Button::new(RichText::new(t("Экспорт в JSON")).color(m.on_primary)).fill(m.primary)).clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("quotes-widget-config.json").save_file() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("widget-currencies-config.json").save_file() {
                     match std::fs::write(&p, app.cfg.to_json()) {
                         Ok(()) => st.notify(tv("Сохранено: {p}", &[("p", &p.display().to_string())])),
                         Err(e) => st.notify(tv("Ошибка экспорта: {e}", &[("e", &e.to_string())])),
@@ -1124,5 +1083,4 @@ fn system_tab(ui: &mut Ui, app: &mut App, st: &mut SettingsUi, m: &M3) {
             });
         }
     });
-    caption(ui, m, "Нативная версия на Rust + egui");
 }

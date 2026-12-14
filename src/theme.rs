@@ -53,6 +53,7 @@ pub fn to_hex(c: Color32) -> String {
 }
 
 pub const SEED_PRESETS: &[(&str, &str)] = &[
+    ("Petrol", "#246B8F"),
     ("Indigo", "#3F51B5"),
     ("Teal", "#009688"),
     ("Emerald", "#2E7D5B"),

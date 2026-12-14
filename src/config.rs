@@ -192,7 +192,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: "system".into(),
-            seed: "#3F51B5".into(),
+            seed: "#246B8F".into(),
             trend: "pastel".into(),
             up_color: "#2E7D32".into(),
             down_color: "#C62828".into(),
