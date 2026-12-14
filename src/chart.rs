@@ -273,7 +273,7 @@ pub fn chart(ui: &mut Ui, rect: Rect, m: &M3, inp: &ChartInput) -> ChartOut {
     let pill = |painter: &egui::Painter, x: f32, text: String| {
         let g = painter.layout_no_wrap(text, FontId::proportional(11.5), m.inverse_on_surface);
         let w = g.size().x + 14.0;
-        let lx = (x - w / 2.0).clamp(rect.left(), plot.right() - w);
+        let lx = (x - w / 2.0).min(plot.right() - w).max(rect.left());
         let r = Rect::from_min_size(pos2(lx, rect.top()), vec2(w, g.size().y + 6.0));
         painter.rect_filled(r, CornerRadius::same(8), alpha(m.inverse_surface, 0.92));
         painter.galley(r.min + vec2(7.0, 3.0), g, m.inverse_on_surface);

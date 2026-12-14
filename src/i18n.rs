@@ -259,6 +259,16 @@ const EN: &[(&str, &str)] = &[
 
 /// Строки, появившиеся в нативной версии.
 const EXTRA: &[(&str, &str)] = &[
+    ("Диапазон за год", "Range over the year"),
+    ("Диапазон за неделю", "Range over the week"),
+    ("Диапазон за месяц", "Range over the month"),
+    ("Диапазон за 3 месяца", "Range over 3 months"),
+    ("Диапазон за 6 месяцев", "Range over 6 months"),
+    ("Диапазон с начала года", "Range year to date"),
+    ("Диапазон за 5 лет", "Range over 5 years"),
+    ("цена {v}", "price {v}"),
+    ("мин {v}", "low {v}"),
+    ("макс {v}", "high {v}"),
     ("от {t} — отметьте вторую точку", "from {t}: pick a second point"),
     ("Изменение за отрезок", "Change over selection"),
     ("Выделите отрезок мышью или отметьте две точки — Esc сбрасывает", "Drag across the chart or click two points; Esc clears"),

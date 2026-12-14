@@ -39,7 +39,8 @@ one ~8.5 MB `.exe` without an installer.
   right-click to remove a ticker or show it in the tray tooltip.
 - **Ticker details:** big price, change over the selected period, market status and update time, timeframes
   **1D · 1W · 1M · 3M · 6M · YTD · 1Y · 5Y**, and a 3×2 grid of key metrics: open, previous close, day range,
-  52-week range with a position bar, period change, currency and source.
+  the range over the selected period (the year on 1D) as a bar with low, high and the current price, period change,
+  currency and source.
 - **Interactive chart:** a smooth line with a gradient fill, a dashed baseline (previous close for 1D, period start
   otherwise), green or red depending on where the price ends. Hover to scrub: a crosshair and marker follow the
   cursor, and the header shows the exact price and date of that point.
@@ -67,7 +68,7 @@ Settings from version 2 are picked up automatically.
 Windows 10/11 x64 is required. The binary is not code-signed, so SmartScreen may warn:
 click **More info → Run anyway**.
 
-## Resource use (v3.1.0, 14 tickers, Windows 11)
+## Resource use (v3.1.1, 14 tickers, Windows 11)
 
 | Mode | RAM (working set) | CPU idle | Dedicated VRAM |
 | --- | --- | --- | --- |

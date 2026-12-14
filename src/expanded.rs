@@ -626,7 +626,7 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
         y += 40.0;
 
         // ── график
-        let metrics_h = 150.0;
+        let metrics_h = 176.0;
         let chart_rect = Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), (area.bottom() - metrics_h - 12.0).max(y + 140.0)));
         let mut scrub = None;
         let mut range = None;
@@ -735,6 +735,25 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
                 (a.min(px), b.max(px))
             })
         });
+        // диапазон за выбранный период; на 1D рядом уже есть дневной — там показываем год
+        let (span_title, span) = if tf == Timeframe::D1 {
+            (t("Диапазон за год"), w52)
+        } else {
+            let title = t(match tf {
+                Timeframe::W1 => "Диапазон за неделю",
+                Timeframe::M1 => "Диапазон за месяц",
+                Timeframe::M3 => "Диапазон за 3 месяца",
+                Timeframe::M6 => "Диапазон за 6 месяцев",
+                Timeframe::Ytd => "Диапазон с начала года",
+                Timeframe::Y1 => "Диапазон за год",
+                _ => "Диапазон за 5 лет",
+            });
+            let mm = series.min_max().map(|(a, b)| {
+                let px = last.unwrap_or(a);
+                (a.min(px), b.max(px))
+            });
+            (title, mm)
+        };
         let dash = "—".to_string();
         let fopt = |v: Option<f64>| v.map(|x| fmt::price(x, &cur, d, &loc, false)).unwrap_or_else(|| dash.clone());
         let period_change = match range {
@@ -758,10 +777,8 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
                 (Some(a), Some(b)) => format!("{} – {}", fmt::number(a, d, &loc), fmt::number(b, d, &loc)),
                 _ => dash.clone(),
             }, m.on_surface),
-            (t("Диапазон 52 недели"), match w52 {
-                Some((a, b)) => format!("{} – {}", fmt::number(a, d, &loc), fmt::number(b, d, &loc)),
-                None => dash.clone(),
-            }, m.on_surface),
+            // значение рисуется шкалой с подписями (ниже)
+            (span_title, if span.is_some() { String::new() } else { dash.clone() }, m.on_surface),
             (if range.is_some() { t("Изменение за отрезок") } else { tv("Изменение {p}", &[("p", tf.label())]) }, period_change, pc_color),
             (t("Валюта · источник"), format!("{cur} · {src_name}"), m.on_surface),
         ];
@@ -779,15 +796,23 @@ pub fn detail(ui: &mut Ui, app: &mut App, rect: Rect) {
                 vg
             };
             p.galley(r.min + vec2(0.0, 32.0), vg, *col);
-            // шкала 52W: где текущая цена между годовым минимумом и максимумом
+            // шкала диапазона: минимум слева, максимум справа, точка — текущая цена
             if i == 3 {
-                if let (Some((lo, hi)), Some(px)) = (w52, last) {
-                    let bar = Rect::from_min_size(pos2(r.left(), r.bottom() - 16.0), vec2(r.width() - 12.0, 4.0));
+                if let (Some((lo, hi)), Some(px)) = (span, last) {
+                    let small = FontId::proportional(11.5);
+                    let bar = Rect::from_min_size(pos2(r.left(), r.top() + 52.0), vec2(r.width() - 12.0, 4.0));
                     p.rect_filled(bar, CornerRadius::same(2), alpha(m.on_surface_variant, 0.25));
                     let k = if hi > lo { ((px - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 } else { 0.5 };
-                    let fill = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * k, bar.bottom()));
+                    let dot_x = bar.left() + bar.width() * k;
+                    let fill = Rect::from_min_max(bar.min, pos2(dot_x, bar.bottom()));
                     p.rect_filled(fill, CornerRadius::same(2), alpha(m.primary, 0.6));
-                    p.circle_filled(pos2(bar.left() + bar.width() * k, bar.center().y), 5.0, m.primary);
+                    p.circle_filled(pos2(dot_x, bar.center().y), 5.0, m.primary);
+                    // «цена …» над точкой, не выходя за края ячейки
+                    let pg = p.layout_no_wrap(tv("цена {v}", &[("v", &fmt::number(px, d, &loc))]), FontId::new(12.0, fonts::weight_family(600)), m.on_surface);
+                    let px_x = (dot_x - pg.size().x / 2.0).min(bar.right() - pg.size().x).max(bar.left());
+                    p.galley(pos2(px_x, bar.top() - 6.0 - pg.size().y), pg, m.on_surface);
+                    p.text(pos2(bar.left(), bar.bottom() + 6.0), Align2::LEFT_TOP, tv("мин {v}", &[("v", &fmt::number(lo, d, &loc))]), small.clone(), m.on_surface_variant);
+                    p.text(pos2(bar.right(), bar.bottom() + 6.0), Align2::RIGHT_TOP, tv("макс {v}", &[("v", &fmt::number(hi, d, &loc))]), small, m.on_surface_variant);
                 }
             }
         }
